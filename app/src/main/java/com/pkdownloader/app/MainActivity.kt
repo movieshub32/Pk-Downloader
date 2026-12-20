@@ -376,7 +376,7 @@ private fun DownloaderSettings(context: Context, autoBestQuality: Boolean, downl
                 Text("Some sites require sign-in, block automated access, or use DRM and may not be downloadable.", color = Muted, fontSize = 11.sp)
             }
         }
-        Text("Pk Downloader • Version 1.2.4", color = Muted, fontSize = 11.sp)
+        Text("Pk Downloader • Version 1.2.5", color = Muted, fontSize = 11.sp)
     }
 }
 
