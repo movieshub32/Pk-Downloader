@@ -422,6 +422,7 @@ private fun DownloadList(context: Context, refreshKey: Int, onRefresh: () -> Uni
                             TextButton(onClick = {
                                 val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
                                 manager.remove(item.id)
+                                onRefresh()
                             }) {
                                 Icon(Icons.Default.Delete, contentDescription = null, tint = Muted)
                                 Text(if (item.status == "Downloading" || item.status == "Waiting" || item.status == "Paused by Android") "CANCEL" else "DELETE")
