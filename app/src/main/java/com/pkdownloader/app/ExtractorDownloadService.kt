@@ -259,7 +259,9 @@ class ExtractorDownloadService : Service() {
                 put(MediaStore.MediaColumns.MIME_TYPE, when (file.extension.lowercase(Locale.ROOT)) {
                     "mp3" -> "audio/mpeg"; "m4a" -> "audio/mp4"; "webm" -> "video/webm"; "mkv" -> "video/x-matroska"; else -> "video/mp4"
                 })
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Pk Downloader")
+                val folder = getSharedPreferences("app_settings", Context.MODE_PRIVATE).getString("download_folder", "Pk Downloader").orEmpty()
+                    .replace(Regex("[^A-Za-z0-9 _.-]"), "_").trim().trim('.').take(60).ifBlank { "Pk Downloader" }
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + folder)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("Cannot create output file.")
@@ -269,7 +271,9 @@ class ExtractorDownloadService : Service() {
                 contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
             } catch (e: Throwable) { contentResolver.delete(uri, null, null); throw e }
         } else {
-            val folder = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Pk Downloader").apply { mkdirs() }
+            val folderName = getSharedPreferences("app_settings", Context.MODE_PRIVATE).getString("download_folder", "Pk Downloader").orEmpty()
+                .replace(Regex("[^A-Za-z0-9 _.-]"), "_").trim().trim('.').take(60).ifBlank { "Pk Downloader" }
+            val folder = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), folderName).apply { mkdirs() }
             file.copyTo(File(folder, name), overwrite = true)
         }
     }
