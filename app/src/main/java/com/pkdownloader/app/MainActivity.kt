@@ -320,30 +320,6 @@ private fun PkDownloaderApp() {
                                         }
                                     }
                                 }
-                                Button(onClick = {
-                                    val parsed = runCatching { URI(url.trim()) }.getOrNull()
-                                    val extension = parsed?.path?.substringAfterLast('.', "")?.lowercase(Locale.ROOT).orEmpty()
-                                    val supported = setOf("mp4", "m4v", "webm", "mp3", "m4a", "aac", "wav", "ogg", "mov")
-                                    message = when {
-                                        url.isBlank() -> "Please paste a link first."
-                                        parsed == null || (parsed.scheme != "https" && parsed.scheme != "http") || parsed.host.isNullOrBlank() -> "Please enter a valid http or https URL."
-                                        extension !in supported -> "This looks like a webpage or an unknown file. Direct file links ending in MP4, WebM, MP3 or M4A are supported in this stage."
-                                        else -> {
-                                            val raw = url.trim()
-                                            if (Build.VERSION.SDK_INT <= 28 && androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                                                pendingDirectUrl = raw
-                                                legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                                                "Storage permission requested."
-                                            } else runCatching {
-                                                enqueueDirectFile(context, raw, downloadFolder)
-                                                refreshDownloads++
-                                                "Download added. Android will continue it in the background; check the Downloads tab."
-                                            }.getOrElse { "Could not start download: ${it.message ?: "unknown error"}" }
-                                        }
-                                    }
-                                }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
-                                    Text("DOWNLOAD DIRECT FILE", fontWeight = FontWeight.Bold)
-                                }
                                 Text(message, color = Muted, fontSize = 12.sp)
                             }
                         }
