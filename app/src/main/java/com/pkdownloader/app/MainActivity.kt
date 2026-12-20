@@ -262,8 +262,42 @@ private fun PkDownloaderApp() {
                         Text("Only download content you own or have permission to save. DRM-protected and restricted content is not supported.", color = Muted, fontSize = 11.sp)
                     }
                     1 -> DownloadList(context, refreshDownloads)
-                    2 -> InfoPanel("History", "Completed and failed download history will be expanded with the persistent app database.")
+                    2 -> ExtractorHistory(context)
                     else -> InfoPanel("Settings", "Download quality, concurrency and storage preferences will be added with the extractor and queue.")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExtractorHistory(context: Context) {
+    var refresh by remember { mutableIntStateOf(0) }
+    val prefs = context.getSharedPreferences("extractor_download", Context.MODE_PRIVATE)
+    val entries = remember(refresh) {
+        runCatching {
+            val array = org.json.JSONArray(prefs.getString("history", "[]"))
+            (0 until array.length()).map { index ->
+                val item = array.getJSONObject(index)
+                Triple(item.optString("name", "Media download"), item.optString("status", "Unknown"), item.optLong("time", 0L))
+            }
+        }.getOrDefault(emptyList())
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Download history", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { prefs.edit().putString("history", "[]").apply(); refresh++ }) { Text("CLEAR") }
+        }
+        if (entries.isEmpty()) {
+            InfoPanel("No history yet", "Completed, cancelled and failed extractor downloads will appear here.")
+        } else {
+            entries.forEach { entry ->
+                Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(entry.first, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(entry.second, color = if (entry.second == "Completed") Color(0xFF77D69A) else Muted, fontSize = 12.sp)
+                        Text(if (entry.third > 0) java.text.SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(java.util.Date(entry.third)) else "", color = Muted, fontSize = 11.sp)
+                    }
                 }
             }
         }
