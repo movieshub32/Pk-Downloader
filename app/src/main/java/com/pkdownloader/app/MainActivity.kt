@@ -80,6 +80,22 @@ private fun PkDownloaderApp() {
     var downloadFolder by remember { mutableStateOf(context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).getString("download_folder", "Pk Downloader").orEmpty()) }
     val scope = rememberCoroutineScope()
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    var pendingDirectUrl by remember { mutableStateOf("") }
+    val legacyStoragePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && pendingDirectUrl.isNotBlank()) {
+            runCatching {
+                enqueueDirectFile(context, pendingDirectUrl, downloadFolder)
+            }.onSuccess {
+                refreshDownloads++
+                message = "Download added. Android will continue it in the background; check the Downloads tab."
+            }.onFailure {
+                message = "Could not start download: ${it.message ?: "unknown error"}"
+            }
+        } else if (!granted) {
+            message = "Storage permission is needed to save direct downloads on Android 9 and older."
+        }
+        pendingDirectUrl = ""
+    }
     val site = remember(url) { detectSite(url) }
     LaunchedEffect(selectedTab) {
         if (selectedTab == 1) {
@@ -291,19 +307,18 @@ private fun PkDownloaderApp() {
                                         url.isBlank() -> "Please paste a link first."
                                         parsed == null || (parsed.scheme != "https" && parsed.scheme != "http") || parsed.host.isNullOrBlank() -> "Please enter a valid http or https URL."
                                         extension !in supported -> "This looks like a webpage or an unknown file. Direct file links ending in MP4, WebM, MP3 or M4A are supported in this stage."
-                                        else -> runCatching {
-                                            val request = DownloadManager.Request(Uri.parse(url.trim()))
-                                                .setTitle(fileName(parsed.path))
-                                                .setDescription("Downloading with Pk Downloader")
-                                                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                                .setAllowedOverMetered(true)
-                                                .setAllowedOverRoaming(false)
-                                                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS + "/" + safeFolderName(context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).getString("download_folder", "Pk Downloader").orEmpty()), fileName(parsed.path))
-                                            val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                                            manager.enqueue(request)
-                                            refreshDownloads++
-                                            "Download added. Android will continue it in the background; check the Downloads tab."
-                                        }.getOrElse { "Could not start download: ${it.message ?: "unknown error"}" }
+                                        else -> {
+                                            val raw = url.trim()
+                                            if (Build.VERSION.SDK_INT <= 28 && androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                                                pendingDirectUrl = raw
+                                                legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                                                "Storage permission requested."
+                                            } else runCatching {
+                                                enqueueDirectFile(context, raw, downloadFolder)
+                                                refreshDownloads++
+                                                "Download added. Android will continue it in the background; check the Downloads tab."
+                                            }.getOrElse { "Could not start download: ${it.message ?: "unknown error"}" }
+                                        }
                                     }
                                 }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
                                     Text("DOWNLOAD DIRECT FILE", fontWeight = FontWeight.Bold)
