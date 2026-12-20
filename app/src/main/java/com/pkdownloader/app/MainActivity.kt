@@ -79,6 +79,10 @@ private fun PkDownloaderApp() {
         while (true) {
             val status = prefs.getString("status", "").orEmpty()
             extractedProgress = prefs.getInt("progress", 0) / 100f
+            val currentSpeed = prefs.getLong("speed", 0L)
+            val currentEta = prefs.getLong("eta", 0L)
+            extractedSpeed = if (currentSpeed > 0L) formatBytes(currentSpeed) + "/s" else ""
+            extractedEta = if (currentEta > 0L) "ETA " + currentEta + "s" else ""
             downloadingExtracted = status == "queued" || status == "downloading" || status == "cancelling"
             when (status) {
                 "paused" -> message = "Download paused. Tap Resume to continue."
