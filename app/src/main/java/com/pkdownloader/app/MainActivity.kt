@@ -357,13 +357,17 @@ private fun ExtractorHistory(context: Context) {
     var refresh by remember { mutableIntStateOf(0) }
     val prefs = context.getSharedPreferences("extractor_download", Context.MODE_PRIVATE)
     val entries = remember(refresh) {
-        runCatching {
+        val extractorEntries = runCatching {
             val array = org.json.JSONArray(prefs.getString("history", "[]"))
             (0 until array.length()).map { index ->
                 val item = array.getJSONObject(index)
                 Triple(item.optString("name", "Media download"), item.optString("status", "Unknown"), item.optLong("time", 0L))
             }
         }.getOrDefault(emptyList())
+        val directEntries = queryDownloads(context).map { item ->
+            Triple(item.name, "Direct • " + item.status, item.time)
+        }
+        (extractorEntries + directEntries).sortedByDescending { it.third }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -371,7 +375,7 @@ private fun ExtractorHistory(context: Context) {
             TextButton(onClick = { prefs.edit().putString("history", "[]").apply(); refresh++ }) { Text("CLEAR") }
         }
         if (entries.isEmpty()) {
-            InfoPanel("No history yet", "Completed, cancelled and failed extractor downloads will appear here.")
+            InfoPanel("No history yet", "Direct-file and extractor downloads will appear here after you start downloading.")
         } else {
             entries.forEach { entry ->
                 Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
@@ -413,7 +417,7 @@ private fun DownloadList(context: Context, refreshKey: Int) {
 
 private data class ExtractedFormat(val id: String, val label: String, val downloadable: Boolean, val height: Int, val videoOnly: Boolean = false, val audioOnly: Boolean = false, val bitrate: Double = 0.0, val merge: Boolean = false)
 
-private data class DownloadItem(val name: String, val status: String, val downloaded: Long, val total: Long)
+private data class DownloadItem(val name: String, val status: String, val downloaded: Long, val total: Long, val time: Long)
 
 private fun safeMediaName(value: String): String {
     val cleaned = value.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().take(100)
@@ -461,6 +465,7 @@ private fun queryDownloads(context: Context): List<DownloadItem> {
         val statusCol = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
         val downloadedCol = it.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
         val totalCol = it.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+        val timeCol = it.getColumnIndex(DownloadManager.COLUMN_LAST_MODIFIED_TIMESTAMP)
         while (it.moveToNext()) {
             val status = when (it.getInt(statusCol)) {
                 DownloadManager.STATUS_SUCCESSFUL -> "Completed"
@@ -470,7 +475,7 @@ private fun queryDownloads(context: Context): List<DownloadItem> {
                 DownloadManager.STATUS_RUNNING -> "Downloading"
                 else -> "Unknown"
             }
-            result += DownloadItem(it.getString(titleCol) ?: "Download", status, it.getLong(downloadedCol), it.getLong(totalCol))
+            result += DownloadItem(it.getString(titleCol) ?: "Download", status, it.getLong(downloadedCol), it.getLong(totalCol), if (timeCol >= 0) it.getLong(timeCol) else 0L)
         }
     }
     return result.reversed()
