@@ -90,6 +90,7 @@ class ExtractorDownloadService : Service() {
                 if (controlFile.exists() && controlFile.readText().trim() == "cancel") {
                     cleanPartial()
                     prefs.edit().putString("status", "cancelled").apply()
+                    addHistory(prefs.getString("title", "Media download").orEmpty(), "Cancelled", url)
                     updateNotification("Download cancelled", 0, false)
                 } else {
                     val data = JSONObject(raw)
@@ -184,7 +185,7 @@ class ExtractorDownloadService : Service() {
             .putString("format", next.optString("format"))
             .putString("title", next.optString("title"))
             .putString("template", template)
-            .putString("status", "queued").apply()
+            .putString("status", "queued").putInt("progress", 0).putLong("speed", 0L).putLong("eta", 0L).apply()
         controlFile.writeText("")
         beginDownload()
         return true
