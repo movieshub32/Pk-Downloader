@@ -84,6 +84,14 @@ private fun PkDownloaderApp() {
     val scope = rememberCoroutineScope()
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val site = remember(url) { detectSite(url) }
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == 1) {
+            while (true) {
+                delay(1500)
+                refreshDownloads++
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
