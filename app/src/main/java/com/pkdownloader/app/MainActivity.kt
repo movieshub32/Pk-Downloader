@@ -71,6 +71,7 @@ private fun PkDownloaderApp() {
     var extractedProgress by remember { mutableFloatStateOf(0f) }
     var extractedSpeed by remember { mutableStateOf("") }
     var extractedEta by remember { mutableStateOf("") }
+    var queuedCount by remember { mutableIntStateOf(0) }
     var autoBestQuality by remember { mutableStateOf(context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).getBoolean("auto_best_quality", true)) }
     val scope = rememberCoroutineScope()
     val site = remember(url) { detectSite(url) }
@@ -83,6 +84,7 @@ private fun PkDownloaderApp() {
             val currentEta = prefs.getLong("eta", 0L)
             extractedSpeed = if (currentSpeed > 0L) formatBytes(currentSpeed) + "/s" else ""
             extractedEta = if (currentEta > 0L) "ETA " + currentEta + "s" else ""
+            queuedCount = runCatching { org.json.JSONArray(prefs.getString("queue", "[]")).length() }.getOrDefault(0)
             downloadingExtracted = status == "queued" || status == "downloading" || status == "cancelling"
             when (status) {
                 "paused" -> message = "Download paused. Tap Resume to continue."
@@ -200,8 +202,9 @@ private fun PkDownloaderApp() {
                                         LinearProgressIndicator(progress = { extractedProgress }, modifier = Modifier.fillMaxWidth(), color = Accent)
                                         Text((extractedProgress * 100).toInt().toString() + "%  " + listOf(extractedSpeed, extractedEta).filter { it.isNotBlank() }.joinToString(" • "), color = Muted, fontSize = 11.sp)
                                     }
+                                    if (queuedCount > 0) Text("$queuedCount download(s) waiting in queue", color = Muted, fontSize = 11.sp)
                                     Button(
-                                        enabled = selectedFormatId.isNotBlank() && !downloadingExtracted && !extracting,
+                                        enabled = selectedFormatId.isNotBlank() && !extracting,
                                         onClick = {
                                             val serviceIntent = android.content.Intent(context, ExtractorDownloadService::class.java)
                                                 .setAction(ExtractorDownloadService.ACTION_START)
@@ -217,7 +220,7 @@ private fun PkDownloaderApp() {
                                         shape = RoundedCornerShape(14.dp)
                                     ) {
                                         if (downloadingExtracted) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                        else Text("DOWNLOAD SELECTED FORMAT", fontWeight = FontWeight.Bold)
+                                        else Text(if (downloadingExtracted || queuedCount > 0) "ADD TO QUEUE" else "DOWNLOAD SELECTED FORMAT", fontWeight = FontWeight.Bold)
                                     }
                                     val downloadStatus = context.getSharedPreferences("extractor_download", Context.MODE_PRIVATE).getString("status", "").orEmpty()
                                     if (downloadStatus == "downloading" || downloadStatus == "queued" || downloadStatus == "paused") {
