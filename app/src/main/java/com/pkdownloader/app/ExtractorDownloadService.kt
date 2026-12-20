@@ -163,6 +163,7 @@ class ExtractorDownloadService : Service() {
                         updateNotification("Download cancelled", 0, false)
                     }
                     else -> {
+                        cleanPartial()
                         prefs.edit().putString("status", "failed").putString("error", error.message ?: "Unknown error").apply()
                         addHistory(prefs.getString("title", "Media download").orEmpty(), "Failed", prefs.getString("url", "").orEmpty())
                         updateNotification("Download failed: ${error.message ?: "Unknown error"}", 0, false)
