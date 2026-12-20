@@ -73,6 +73,22 @@ private fun PkDownloaderApp() {
     var extractedEta by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val site = remember(url) { detectSite(url) }
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("extractor_download", Context.MODE_PRIVATE)
+        while (true) {
+            val status = prefs.getString("status", "").orEmpty()
+            extractedProgress = prefs.getInt("progress", 0) / 100f
+            downloadingExtracted = status == "queued" || status == "downloading" || status == "cancelling"
+            when (status) {
+                "paused" -> message = "Download paused. Tap Resume to continue."
+                "completed" -> message = "Download complete: " + prefs.getString("saved_name", "Saved to Downloads/Pk Downloader")
+                "cancelled" -> message = "Download cancelled."
+                "failed" -> message = "Download failed: " + prefs.getString("error", "Unknown error")
+                "downloading" -> message = prefs.getString("detail", "Downloading in background…").orEmpty()
+            }
+            delay(800)
+        }
+    }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Page, surface = Panel, onBackground = Color.White, onSurface = Color.White)) {
         Scaffold(containerColor = Page, bottomBar = {
@@ -182,53 +198,33 @@ private fun PkDownloaderApp() {
                                     Button(
                                         enabled = selectedFormatId.isNotBlank() && !downloadingExtracted && !extracting,
                                         onClick = {
+                                            val serviceIntent = android.content.Intent(context, ExtractorDownloadService::class.java)
+                                                .setAction(ExtractorDownloadService.ACTION_START)
+                                                .putExtra(ExtractorDownloadService.EXTRA_URL, url.trim())
+                                                .putExtra(ExtractorDownloadService.EXTRA_FORMAT, selectedFormatId)
+                                                .putExtra(ExtractorDownloadService.EXTRA_TITLE, extractedTitle)
+                                            androidx.core.content.ContextCompat.startForegroundService(context, serviceIntent)
                                             downloadingExtracted = true
                                             extractedProgress = 0f
-                                            extractedSpeed = ""
-                                            extractedEta = ""
-                                            message = "Starting download…" 
-                                            scope.launch {
-                                                val dir = File(context.cacheDir, "extractor-downloads").apply { mkdirs() }
-                                                val progressFile = File(dir, "progress-" + System.currentTimeMillis() + ".json")
-                                                val template = File(dir, "pk-" + System.currentTimeMillis() + ".%(ext)s").absolutePath
-                                                val monitor = launch(Dispatchers.IO) {
-                                                    while (downloadingExtracted) {
-                                                        val snapshot = runCatching { if (progressFile.exists()) JSONObject(progressFile.readText()) else null }.getOrNull()
-                                                        if (snapshot != null) {
-                                                            val total = snapshot.optLong("total", 0L)
-                                                            val done = snapshot.optLong("downloaded", 0L)
-                                                            if (total > 0L) extractedProgress = (done.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                                                            val speed = snapshot.optDouble("speed", 0.0)
-                                                            extractedSpeed = if (speed > 0) formatBytes(speed.toLong()) + "/s" else ""
-                                                            val eta = snapshot.optLong("eta", 0L)
-                                                            extractedEta = if (eta > 0) eta.toString() + " sec left" else ""
-                                                            message = if (total > 0) "Downloading: " + (extractedProgress * 100).toInt() + "%" else "Downloading…" 
-                                                        }
-                                                        delay(500)
-                                                    }
-                                                }
-                                                val result = withContext(Dispatchers.IO) { runCatching {
-                                                    if (!Python.isStarted()) Python.start(AndroidPlatform(context))
-                                                    val raw = Python.getInstance().getModule("extractor").callAttr("download_format", url.trim(), selectedFormatId, template, progressFile.absolutePath).toString()
-                                                    val data = JSONObject(raw)
-                                                    val downloaded = File(data.getString("filepath"))
-                                                    if (!downloaded.exists() || downloaded.length() <= 0L) error("The extractor did not create a media file.")
-                                                    val displayName = safeMediaName(data.optString("title", "Pk-Downloader")) + "." + downloaded.extension.ifBlank { "mp4" }
-                                                    val saved = publishDownloadedFile(context, downloaded, displayName)
-                                                    downloaded.delete()
-                                                    saved
-                                                } }
-                                                downloadingExtracted = false
-                                                monitor.cancel()
-                                                progressFile.delete()
-                                                message = result.fold(onSuccess = { extractedProgress = 1f; "Download complete. Saved to Downloads/Pk Downloader: " + it }, onFailure = { "Download failed: " + (it.message ?: "Unknown extractor error") })
-                                            }
+                                            message = "Download started in the background. You can leave the app; use the notification or controls below."
+                                        }
                                         },
                                         modifier = Modifier.fillMaxWidth().height(48.dp),
                                         shape = RoundedCornerShape(14.dp)
                                     ) {
                                         if (downloadingExtracted) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                                         else Text("DOWNLOAD SELECTED FORMAT", fontWeight = FontWeight.Bold)
+                                    }
+                                    val downloadStatus = context.getSharedPreferences("extractor_download", Context.MODE_PRIVATE).getString("status", "").orEmpty()
+                                    if (downloadStatus == "downloading" || downloadStatus == "queued" || downloadStatus == "paused") {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            if (downloadStatus == "paused") {
+                                                OutlinedButton(onClick = { context.startService(android.content.Intent(context, ExtractorDownloadService::class.java).setAction(ExtractorDownloadService.ACTION_RESUME)) }, modifier = Modifier.weight(1f)) { Text("RESUME") }
+                                            } else {
+                                                OutlinedButton(onClick = { context.startService(android.content.Intent(context, ExtractorDownloadService::class.java).setAction(ExtractorDownloadService.ACTION_PAUSE)) }, modifier = Modifier.weight(1f)) { Text("PAUSE") }
+                                            }
+                                            OutlinedButton(onClick = { context.startService(android.content.Intent(context, ExtractorDownloadService::class.java).setAction(ExtractorDownloadService.ACTION_CANCEL)) }, modifier = Modifier.weight(1f)) { Text("CANCEL") }
+                                        }
                                     }
                                 }
                                 Button(onClick = {
