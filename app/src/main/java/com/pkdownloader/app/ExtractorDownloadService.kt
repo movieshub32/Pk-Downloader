@@ -108,7 +108,7 @@ class ExtractorDownloadService : Service() {
                 val template = prefs.getString("template", File(dir, "media-%(ext)s").absolutePath).orEmpty()
                 prefs.edit().putString("status", "downloading").apply()
                 if (!Python.isStarted()) Python.start(AndroidPlatform(applicationContext))
-                val module = Python.getInstance().getModule("extractor")
+                val module = Python.getInstance().getModule("pk_extractor")
                 val mergeParts = format.split(":", limit = 3)
                 val downloaded: File
                 val mediaTitle: String
