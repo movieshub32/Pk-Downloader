@@ -2,6 +2,19 @@ import json
 import os
 from yt_dlp import YoutubeDL
 
+AUDIO_EXTS = {"mp3", "m4a", "aac", "ogg", "opus", "wav", "flac", "weba"}
+
+
+def _codecs(item):
+    video = item.get("vcodec")
+    audio = item.get("acodec")
+    ext = str(item.get("ext") or "").lower()
+    video = "unknown" if video in (None, "") else str(video)
+    audio = "unknown" if audio in (None, "") else str(audio)
+    if video == "unknown" and ext in AUDIO_EXTS and not item.get("height"):
+        video = "none"
+    return video, audio
+
 def inspect_url(url):
     if not isinstance(url, str) or not url.strip().startswith(("https://", "http://")):
         raise ValueError("Please provide a valid http or https URL")
@@ -13,6 +26,7 @@ def inspect_url(url):
         "noplaylist": True,
         "extract_flat": False,
         "socket_timeout": 20,
+        "cachedir": False,
     }
 
     with YoutubeDL(options) as ydl:
@@ -21,10 +35,14 @@ def inspect_url(url):
     if not info:
         raise RuntimeError("No media information was returned")
 
+    if not info.get("formats") and info.get("entries"):
+        info = next((entry for entry in info["entries"] if entry), info)
+
     formats = []
     for item in info.get("formats") or []:
-        if not item.get("url"):
+        if not item.get("url") or str(item.get("ext") or "").lower() == "mhtml":
             continue
+        vcodec, acodec = _codecs(item)
         formats.append({
             "format_id": str(item.get("format_id") or ""),
             "ext": str(item.get("ext") or ""),
@@ -35,9 +53,26 @@ def inspect_url(url):
             "height": item.get("height"),
             "filesize": item.get("filesize") or item.get("filesize_approx"),
             "tbr": item.get("tbr"),
-            "vcodec": str(item.get("vcodec") or "none"),
-            "acodec": str(item.get("acodec") or "none"),
+            "abr": item.get("abr"),
+            "vcodec": vcodec,
+            "acodec": acodec,
             "url": item.get("url"),
+        })
+
+    if not formats and info.get("url"):
+        ext = str(info.get("ext") or "mp4")
+        vcodec, acodec = _codecs({"ext": ext, "vcodec": info.get("vcodec"), "acodec": info.get("acodec"), "height": info.get("height")})
+        formats.append({
+            "format_id": str(info.get("format_id") or "best"),
+            "ext": ext,
+            "resolution": str(info.get("resolution") or "unknown"),
+            "height": info.get("height"),
+            "filesize": info.get("filesize") or info.get("filesize_approx"),
+            "tbr": info.get("tbr"),
+            "abr": info.get("abr"),
+            "vcodec": vcodec,
+            "acodec": acodec,
+            "url": info.get("url"),
         })
 
     result = {
@@ -87,6 +122,7 @@ def download_format(url, format_id, output_template, progress_path=None, control
         "noplaylist": True,
         "socket_timeout": 30,
         "continuedl": True,
+        "cachedir": False,
         "format": format_id.strip(),
         "outtmpl": output_template,
         "progress_hooks": [progress_hook],
