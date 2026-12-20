@@ -421,20 +421,27 @@ private fun DownloadList(context: Context, refreshKey: Int, onRefresh: () -> Uni
             Text("Downloads", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             TextButton(onClick = onRefresh) { Text("REFRESH") }
         }
-        if (extractorStatus in setOf("queued", "downloading", "paused", "cancelling")) {
+        if (extractorStatus in setOf("queued", "downloading", "paused", "cancelling", "completed", "failed", "cancelled")) {
             Surface(color = Panel, shape = RoundedCornerShape(15.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text(extractorTitle, color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Text("Extractor • " + extractorStatus.uppercase(Locale.ROOT), color = Muted, fontSize = 12.sp)
-                    LinearProgressIndicator(progress = { extractorProgress / 100f }, modifier = Modifier.fillMaxWidth(), color = Accent)
-                    Text("$extractorProgress% • ${if (extractorSpeed > 0L) formatBytes(extractorSpeed) + "/s" else "Waiting"} • ${if (extractorEta > 0L) "ETA ${extractorEta}s" else ""}", color = Muted, fontSize = 11.sp)
+                    Text(if (extractorStatus == "completed") extractorPrefs.getString("saved_name", extractorTitle).orEmpty() else extractorTitle, color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("Extractor • " + extractorStatus.uppercase(Locale.ROOT), color = if (extractorStatus == "completed") Color(0xFF77D69A) else Muted, fontSize = 12.sp)
+                    if (extractorStatus in setOf("queued", "downloading", "paused", "cancelling")) {
+                        LinearProgressIndicator(progress = { extractorProgress / 100f }, modifier = Modifier.fillMaxWidth(), color = Accent)
+                        Text("$extractorProgress% • ${if (extractorSpeed > 0L) formatBytes(extractorSpeed) + "/s" else "Waiting"} • ${if (extractorEta > 0L) "ETA ${extractorEta}s" else ""}", color = Muted, fontSize = 11.sp)
+                    }
+                    if (extractorStatus == "failed") Text(extractorPrefs.getString("error", "Download failed").orEmpty(), color = Muted, fontSize = 11.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         if (extractorStatus == "paused") {
                             TextButton(onClick = { context.startService(android.content.Intent(context, ExtractorDownloadService::class.java).setAction(ExtractorDownloadService.ACTION_RESUME)) }) { Text("RESUME") }
                         } else if (extractorStatus == "downloading" || extractorStatus == "queued") {
                             TextButton(onClick = { context.startService(android.content.Intent(context, ExtractorDownloadService::class.java).setAction(ExtractorDownloadService.ACTION_PAUSE)) }) { Text("PAUSE") }
                         }
-                        TextButton(onClick = { context.startService(android.content.Intent(context, ExtractorDownloadService::class.java).setAction(ExtractorDownloadService.ACTION_CANCEL)) }) { Text("CANCEL") }
+                        if (extractorStatus in setOf("failed", "cancelled")) {
+                            TextButton(onClick = { context.startService(android.content.Intent(context, ExtractorDownloadService::class.java).setAction(ExtractorDownloadService.ACTION_RESUME)); onRefresh() }) { Text("RETRY") }
+                        } else if (extractorStatus in setOf("queued", "downloading", "paused")) {
+                            TextButton(onClick = { context.startService(android.content.Intent(context, ExtractorDownloadService::class.java).setAction(ExtractorDownloadService.ACTION_CANCEL)) }) { Text("CANCEL") }
+                        }
                     }
                 }
             }
