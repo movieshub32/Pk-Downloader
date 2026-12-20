@@ -1,0 +1,49 @@
+import json
+from yt_dlp import YoutubeDL
+
+def inspect_url(url):
+    if not isinstance(url, str) or not url.strip().startswith(("https://", "http://")):
+        raise ValueError("Please provide a valid http or https URL")
+
+    options = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "noplaylist": True,
+        "extract_flat": False,
+        "socket_timeout": 20,
+    }
+
+    with YoutubeDL(options) as ydl:
+        info = ydl.extract_info(url.strip(), download=False)
+
+    if not info:
+        raise RuntimeError("No media information was returned")
+
+    formats = []
+    for item in info.get("formats") or []:
+        if not item.get("url"):
+            continue
+        formats.append({
+            "format_id": str(item.get("format_id") or ""),
+            "ext": str(item.get("ext") or ""),
+            "resolution": str(item.get("resolution") or (
+                (str(item.get("width")) + "x" + str(item.get("height")))
+                if item.get("height") else "audio"
+            )),
+            "height": item.get("height"),
+            "filesize": item.get("filesize") or item.get("filesize_approx"),
+            "tbr": item.get("tbr"),
+            "vcodec": str(item.get("vcodec") or "none"),
+            "acodec": str(item.get("acodec") or "none"),
+            "url": item.get("url"),
+        })
+
+    result = {
+        "title": str(info.get("title") or "Untitled media"),
+        "duration": info.get("duration"),
+        "thumbnail": info.get("thumbnail"),
+        "extractor": str(info.get("extractor_key") or info.get("extractor") or "Unknown"),
+        "formats": formats,
+    }
+    return json.dumps(result, ensure_ascii=False)
