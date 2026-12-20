@@ -3,6 +3,8 @@ package com.pkdownloader.app
 import android.app.DownloadManager
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContentValues
+import android.provider.MediaStore
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -35,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.net.URI
+import java.io.File
 import java.util.Locale
 
 private val Page = Color(0xFF0B0F19)
@@ -61,7 +64,9 @@ private fun PkDownloaderApp() {
     var refreshDownloads by remember { mutableIntStateOf(0) }
     var extracting by remember { mutableStateOf(false) }
     var extractedTitle by remember { mutableStateOf("") }
-    var extractedFormats by remember { mutableStateOf(listOf<String>()) }
+    var extractedFormats by remember { mutableStateOf(listOf<ExtractedFormat>()) }
+    var selectedFormatId by remember { mutableStateOf("") }
+    var downloadingExtracted by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val site = remember(url) { detectSite(url) }
 
@@ -88,8 +93,8 @@ private fun PkDownloaderApp() {
                     0 -> {
                         Surface(color = Panel, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                Text("Download direct media", fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                                Text("Paste a direct MP4, WebM, MP3 or M4A file URL. Website-page links need the extractor engine, which is being added separately.", color = Muted, fontSize = 13.sp)
+                                Text("Download a video or audio", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                                Text("Paste a supported video-page link or a direct media-file URL. Analyze a page to view available formats, then choose a format to download.", color = Muted, fontSize = 13.sp)
                                 OutlinedTextField(value = url, onValueChange = { url = it; message = "Link updated." }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Paste direct media link…") }, minLines = 2, shape = RoundedCornerShape(14.dp), trailingIcon = {
                                     IconButton(onClick = {
                                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -122,14 +127,21 @@ private fun PkDownloaderApp() {
                                                     val json = JSONObject(raw)
                                                     extractedTitle = json.optString("title", "Untitled media")
                                                     val formats = json.optJSONArray("formats")
-                                                    extractedFormats = if (formats == null) emptyList() else (0 until formats.length()).map { i ->
+                                                    extractedFormats = if (formats == null) emptyList() else (0 until formats.length()).mapNotNull { i ->
                                                         val f = formats.getJSONObject(i)
-                                                        val size = f.optLong("filesize", -1L)
-                                                        val sizeText = if (size > 0) " • " + formatBytes(size) else ""
-                                                        val codec = if (f.optString("vcodec") == "none") "Audio" else "Video"
-                                                        f.optString("format_id") + " • " + f.optString("resolution") + " • " + f.optString("ext") + " • " + codec + sizeText
+                                                        val id = f.optString("format_id")
+                                                        val video = f.optString("vcodec", "none") != "none"
+                                                        val audio = f.optString("acodec", "none") != "none"
+                                                        if (id.isBlank() || (!video && !audio)) null else {
+                                                            val size = f.optLong("filesize", -1L)
+                                                            val sizeText = if (size > 0) " • " + formatBytes(size) else ""
+                                                            val kind = when { video && audio -> "Video + Audio"; audio -> "Audio only"; else -> "Video only (needs audio merge)" }
+                                                            val resolution = f.optString("resolution").takeIf { it.isNotBlank() && it != "null" } ?: if (audio) "Audio" else "Unknown quality"
+                                                            ExtractedFormat(id, resolution + " • " + f.optString("ext") + " • " + kind + sizeText, video && audio || audio)
+                                                        }
                                                     }
-                                                    message = if (extractedFormats.isEmpty()) "Media found, but no direct downloadable formats were returned." else "Formats found. Download integration is the next step."
+                                                    selectedFormatId = extractedFormats.firstOrNull { it.downloadable }?.id.orEmpty()
+                                                    message = if (extractedFormats.none { it.downloadable }) "Formats found, but no combined video/audio or audio-only format is available. Separate streams need an FFmpeg merger." else "Choose a format below and tap Download selected format."
                                                 }.onFailure { message = "Could not read extractor response: ${it.message}" }
                                             }.onFailure { message = "Extractor error: ${it.message ?: "This source may be unsupported or restricted."}" }
                                             extracting = false
@@ -144,9 +156,55 @@ private fun PkDownloaderApp() {
                                 if (extractedTitle.isNotBlank()) {
                                     Text(extractedTitle, color = Color.White, fontWeight = FontWeight.SemiBold)
                                     extractedFormats.take(30).forEach { format ->
-                                        Surface(color = Color(0xFF202A3B), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                            Text(format, color = Color(0xFFD5DAE5), modifier = Modifier.padding(11.dp), fontSize = 12.sp)
+                                        Surface(
+                                            color = if (selectedFormatId == format.id) Accent.copy(alpha = .20f) else Color(0xFF202A3B),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                            onClick = { if (format.downloadable && !downloadingExtracted) selectedFormatId = format.id }
+                                        ) {
+                                            Row(Modifier.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                RadioButton(selected = selectedFormatId == format.id, onClick = { if (format.downloadable && !downloadingExtracted) selectedFormatId = format.id }, enabled = format.downloadable && !downloadingExtracted)
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(format.label, color = if (format.downloadable) Color.White else Muted, fontSize = 12.sp)
+                                                    if (!format.downloadable) Text("Not downloadable alone: requires audio/video merging", color = Muted, fontSize = 10.sp)
+                                                }
+                                            }
                                         }
+                                    }
+                                    Button(
+                                        enabled = selectedFormatId.isNotBlank() && !downloadingExtracted && !extracting,
+                                        onClick = {
+                                            downloadingExtracted = true
+                                            message = "Downloading selected format. Keep the app open until it finishes."
+                                            scope.launch {
+                                                val result = withContext(Dispatchers.IO) {
+                                                    runCatching {
+                                                        val dir = File(context.cacheDir, "extractor-downloads").apply { mkdirs() }
+                                                        val template = File(dir, "pk-" + System.currentTimeMillis() + ".%(ext)s").absolutePath
+                                                        if (!Python.isStarted()) Python.start(AndroidPlatform(context))
+                                                        val raw = Python.getInstance().getModule("extractor")
+                                                            .callAttr("download_format", url.trim(), selectedFormatId, template).toString()
+                                                        val data = JSONObject(raw)
+                                                        val downloaded = File(data.getString("filepath"))
+                                                        if (!downloaded.exists() || downloaded.length() <= 0L) error("The extractor did not create a media file.")
+                                                        val displayName = safeMediaName(data.optString("title", "Pk-Downloader")) + "." + downloaded.extension.ifBlank { "mp4" }
+                                                        val saved = publishDownloadedFile(context, downloaded, displayName)
+                                                        downloaded.delete()
+                                                        saved
+                                                    }
+                                                }
+                                                message = result.fold(
+                                                    onSuccess = { "Download complete. Saved to Downloads/Pk Downloader: " + it },
+                                                    onFailure = { "Download failed: " + (it.message ?: "Unknown extractor error") }
+                                                )
+                                                downloadingExtracted = false
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                                        shape = RoundedCornerShape(14.dp)
+                                    ) {
+                                        if (downloadingExtracted) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                        else Text("DOWNLOAD SELECTED FORMAT", fontWeight = FontWeight.Bold)
                                     }
                                 }
                                 Button(onClick = {
@@ -180,7 +238,8 @@ private fun PkDownloaderApp() {
                         Text("Available in this build", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                         FeatureRow("Direct media downloads", "Android background download service and completion notification")
                         FeatureRow("Device storage", "Files are saved in the public Downloads folder")
-                        FeatureRow("Website extraction", "YouTube, Facebook and other page links require the next extractor integration")
+                        FeatureRow("Website format analysis", "Embedded yt-dlp reads supported page metadata and available formats")
+                        FeatureRow("Selected format download", "Combined audio/video and audio-only formats can be downloaded; separate streams still need a merger")
                         Text("Only download content you own or have permission to save. DRM-protected and restricted content is not supported.", color = Muted, fontSize = 11.sp)
                     }
                     1 -> DownloadList(context, refreshDownloads)
@@ -217,7 +276,46 @@ private fun DownloadList(context: Context, refreshKey: Int) {
     }
 }
 
+private data class ExtractedFormat(val id: String, val label: String, val downloadable: Boolean)
+
 private data class DownloadItem(val name: String, val status: String, val downloaded: Long, val total: Long)
+
+private fun safeMediaName(value: String): String {
+    val cleaned = value.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().take(100)
+    return cleaned.ifBlank { "Pk-Downloader-media" }
+}
+
+private fun publishDownloadedFile(context: Context, file: File, displayName: String): String {
+    if (android.os.Build.VERSION.SDK_INT >= 29) {
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, when (file.extension.lowercase(Locale.ROOT)) {
+                "mp3" -> "audio/mpeg"
+                "m4a" -> "audio/mp4"
+                "webm" -> "video/webm"
+                else -> "video/mp4"
+            })
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Pk Downloader")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: error("Could not create the Downloads file.")
+        try {
+            context.contentResolver.openOutputStream(uri)?.use { output ->
+                file.inputStream().use { input -> input.copyTo(output) }
+            } ?: error("Could not open the Downloads file.")
+            val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            context.contentResolver.update(uri, ready, null, null)
+            return displayName
+        } catch (error: Throwable) {
+            context.contentResolver.delete(uri, null, null)
+            throw error
+        }
+    }
+    val folder = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Pk Downloader").apply { mkdirs() }
+    file.copyTo(File(folder, displayName), overwrite = true)
+    return "app Downloads folder/" + displayName
+}
 
 private fun queryDownloads(context: Context): List<DownloadItem> {
     val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
