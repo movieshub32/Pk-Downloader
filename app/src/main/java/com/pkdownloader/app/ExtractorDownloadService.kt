@@ -77,6 +77,14 @@ class ExtractorDownloadService : Service() {
                 prefs.edit().putString("queue", "[]").apply()
                 updateNotification("Waiting queue cleared", prefs.getInt("progress", 0), running)
             }
+            ACTION_REMOVE_QUEUED -> {
+                val removeIndex = intent?.getIntExtra(EXTRA_QUEUE_INDEX, -1) ?: -1
+                val queue = runCatching { org.json.JSONArray(prefs.getString("queue", "[]")) }.getOrElse { org.json.JSONArray() }
+                val remaining = org.json.JSONArray()
+                for (index in 0 until queue.length()) if (index != removeIndex) remaining.put(queue.getJSONObject(index))
+                prefs.edit().putString("queue", remaining.toString()).apply()
+                updateNotification("Queue updated", prefs.getInt("progress", 0), running)
+            }
         }
         return START_STICKY
     }
@@ -274,6 +282,8 @@ class ExtractorDownloadService : Service() {
         const val ACTION_RESUME = "com.pkdownloader.RESUME"
         const val ACTION_CANCEL = "com.pkdownloader.CANCEL"
         const val ACTION_CLEAR_QUEUE = "com.pkdownloader.CLEAR_QUEUE"
+        const val ACTION_REMOVE_QUEUED = "com.pkdownloader.REMOVE_QUEUED"
+        const val EXTRA_QUEUE_INDEX = "queue_index"
         const val EXTRA_URL = "url"
         const val EXTRA_FORMAT = "format"
         const val EXTRA_TITLE = "title"
