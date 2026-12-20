@@ -113,11 +113,15 @@ class ExtractorDownloadService : Service() {
                 val downloaded: File
                 val mediaTitle: String
                 if (mergeParts.size == 3 && mergeParts[0] == "merge") {
-                    val raw = module.callAttr("download_separate", url, mergeParts[1], mergeParts[2], dir.absolutePath, progressFile.absolutePath, controlFile.absolutePath).toString()
-                    val streams = JSONObject(raw)
-                    val video = File(streams.getString("video_path"))
-                    val audio = File(streams.getString("audio_path"))
-                    mediaTitle = streams.optString("title", "download")
+                    val videoTemplate = File(dir, "video-stream-%(ext)s").absolutePath
+                    val audioTemplate = File(dir, "audio-stream-%(ext)s").absolutePath
+                    val videoRaw = module.callAttr("download_format", url, mergeParts[1], videoTemplate, progressFile.absolutePath, controlFile.absolutePath).toString()
+                    val videoData = JSONObject(videoRaw)
+                    val video = File(videoData.getString("filepath"))
+                    val audioRaw = module.callAttr("download_format", url, mergeParts[2], audioTemplate, progressFile.absolutePath, controlFile.absolutePath).toString()
+                    val audioData = JSONObject(audioRaw)
+                    val audio = File(audioData.getString("filepath"))
+                    mediaTitle = videoData.optString("title", "download")
                     val command = controlFile.readText().trim()
                     if (command == "pause") throw RuntimeException("PK_DOWNLOADER_PAUSE")
                     if (command == "cancel") throw RuntimeException("PK_DOWNLOADER_CANCEL")
