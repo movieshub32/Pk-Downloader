@@ -38,10 +38,16 @@ class ExtractorDownloadService : Service() {
                 val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty()
                 if (url.isBlank() || format.isBlank()) { stopSelf(); return START_NOT_STICKY }
                 val template = File(dir, "media-%(ext)s").absolutePath
-                prefs.edit().putString("url", url).putString("format", format)
-                    .putString("title", title).putString("template", template).putString("status", "queued").apply()
-                controlFile.writeText("")
-                beginDownload()
+                val currentStatus = prefs.getString("status", "").orEmpty()
+                if (running || currentStatus == "downloading" || currentStatus == "queued" || currentStatus == "paused") {
+                    enqueue(url, format, title)
+                    updateNotification("Added to download queue", prefs.getInt("progress", 0), currentStatus != "paused")
+                } else {
+                    prefs.edit().putString("url", url).putString("format", format)
+                        .putString("title", title).putString("template", template).putString("status", "queued").apply()
+                    controlFile.writeText("")
+                    beginDownload()
+                }
             }
             ACTION_PAUSE -> controlFile.writeText("pause")
             ACTION_CANCEL -> {
@@ -119,8 +125,10 @@ class ExtractorDownloadService : Service() {
                 running = false
                 progressFile.delete()
                 if (prefs.getString("status", "") != "paused") {
-                    stopForeground(STOP_FOREGROUND_DETACH)
-                    stopSelf()
+                    if (!startNextQueued()) {
+                        stopForeground(STOP_FOREGROUND_DETACH)
+                        stopSelf()
+                    }
                 }
             }
         }
@@ -156,6 +164,30 @@ class ExtractorDownloadService : Service() {
             for (index in 0 until minOf(old.length(), 99)) put(old.getJSONObject(index))
         }
         prefs.edit().putString("history", updated.toString()).apply()
+    }
+
+    private fun enqueue(url: String, format: String, title: String) {
+        val queue = runCatching { org.json.JSONArray(prefs.getString("queue", "[]")) }.getOrElse { org.json.JSONArray() }
+        queue.put(JSONObject().apply { put("url", url); put("format", format); put("title", title) })
+        prefs.edit().putString("queue", queue.toString()).apply()
+    }
+
+    private fun startNextQueued(): Boolean {
+        val queue = runCatching { org.json.JSONArray(prefs.getString("queue", "[]")) }.getOrElse { org.json.JSONArray() }
+        if (queue.length() == 0) return false
+        val next = queue.getJSONObject(0)
+        val remaining = org.json.JSONArray()
+        for (index in 1 until queue.length()) remaining.put(queue.getJSONObject(index))
+        val template = File(dir, "media-%(ext)s").absolutePath
+        prefs.edit().putString("queue", remaining.toString())
+            .putString("url", next.optString("url"))
+            .putString("format", next.optString("format"))
+            .putString("title", next.optString("title"))
+            .putString("template", template)
+            .putString("status", "queued").apply()
+        controlFile.writeText("")
+        beginDownload()
+        return true
     }
 
     private fun cleanPartial() {
