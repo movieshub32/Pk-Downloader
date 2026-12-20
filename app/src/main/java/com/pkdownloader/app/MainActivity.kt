@@ -181,7 +181,7 @@ private fun PkDownloaderApp() {
                                             val result = withContext(Dispatchers.IO) {
                                                 runCatching {
                                                     if (!Python.isStarted()) Python.start(AndroidPlatform(context))
-                                                    Python.getInstance().getModule("extractor").callAttr("inspect_url", url.trim()).toString()
+                                                    Python.getInstance().getModule("pk_extractor").callAttr("inspect_url", url.trim()).toString()
                                                 }
                                             }
                                             result.onSuccess { raw ->
