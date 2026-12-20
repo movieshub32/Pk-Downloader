@@ -50,12 +50,20 @@ def inspect_url(url):
     return json.dumps(result, ensure_ascii=False)
 
 
-def download_format(url, format_id, output_template, progress_path=None):
+def download_format(url, format_id, output_template, progress_path=None, control_path=None):
     if not isinstance(url, str) or not url.strip().startswith(("https://", "http://")):
         raise ValueError("Please provide a valid http or https URL")
     if not isinstance(format_id, str) or not format_id.strip():
         raise ValueError("A format must be selected")
     def progress_hook(data):
+        if control_path:
+            try:
+                with open(control_path, "r", encoding="utf-8") as control:
+                    command = control.read().strip().lower()
+                if command in ("pause", "cancel"):
+                    raise RuntimeError("PK_DOWNLOADER_" + command.upper())
+            except FileNotFoundError:
+                pass
         if not progress_path:
             return
         payload = {
