@@ -146,7 +146,7 @@ private fun PkDownloaderApp() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("PK DOWNLOADER", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("Your video download manager", color = Muted, fontSize = 13.sp)
+                        Text("Videos & music, made simple", color = Muted, fontSize = 13.sp)
                     }
                     Surface(color = Accent.copy(alpha = .16f), shape = RoundedCornerShape(14.dp)) {
                         Text("BETA", color = Color(0xFF9DA6FF), modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp), fontWeight = FontWeight.Bold)
@@ -156,8 +156,7 @@ private fun PkDownloaderApp() {
                     0 -> {
                         Surface(color = Panel, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                Text("Download a video or audio", fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                                Text("Paste a supported video-page link or a direct media-file URL. Analyze a page to view available formats, then choose a format to download.", color = Muted, fontSize = 13.sp)
+                                Text("Paste video link", fontSize = 19.sp, fontWeight = FontWeight.Bold)
                                 OutlinedTextField(value = url, onValueChange = { url = it; message = "Link updated." }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Paste direct media link…") }, minLines = 2, shape = RoundedCornerShape(14.dp), trailingIcon = {
                                     IconButton(onClick = {
                                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -169,7 +168,7 @@ private fun PkDownloaderApp() {
                                     Surface(color = Accent.copy(alpha = .18f), shape = RoundedCornerShape(10.dp)) {
                                         Text(site, color = Color(0xFFB8BEFF), modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
-                                    Text("Source detected from URL", color = Muted, fontSize = 12.sp)
+                                    
                                 }
                                 OutlinedButton(
                                     enabled = url.isNotBlank() && !extracting,
@@ -223,7 +222,7 @@ private fun PkDownloaderApp() {
                                     shape = RoundedCornerShape(14.dp)
                                 ) {
                                     if (extracting) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    else Text("ANALYZE LINK / FIND FORMATS", fontWeight = FontWeight.Bold)
+                                    else Text("FIND DOWNLOAD OPTIONS", fontWeight = FontWeight.Bold)
                                 }
                                 if (extractedTitle.isNotBlank()) {
                                     Text(extractedTitle, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 2)
@@ -236,9 +235,9 @@ private fun PkDownloaderApp() {
                                         }
                                     }
                                     val visibleFormats = if (selectedMediaType == "audio") {
-                                        extractedFormats.filter { it.downloadable && it.audioOnly }.sortedByDescending { it.bitrate }
+                                        extractedFormats.filter { it.downloadable && it.audioOnly }.sortedByDescending { it.bitrate }.distinctBy { it.bitrate.toInt() }
                                     } else {
-                                        extractedFormats.filter { it.downloadable && !it.audioOnly }.sortedByDescending { it.height }
+                                        extractedFormats.filter { it.downloadable && !it.audioOnly }.sortedByDescending { it.height }.distinctBy { it.height }
                                     }
                                     if (visibleFormats.isEmpty()) {
                                         InfoPanel(if (selectedMediaType == "audio") "No audio formats found" else "No video formats found", "Try another link or source.")
@@ -348,13 +347,7 @@ private fun PkDownloaderApp() {
                                 Text(message, color = Muted, fontSize = 12.sp)
                             }
                         }
-                        Text("Available in this build", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        FeatureRow("Direct media downloads", "Android background download service and completion notification")
-                        FeatureRow("Device storage", "Files are saved in the public Downloads folder")
-                        FeatureRow("Website format analysis", "Embedded yt-dlp reads supported page metadata and available formats")
-                        FeatureRow("Selected format download", "Combined formats and paired video/audio streams are supported on 64-bit ARM devices")
-                        Text("Only download content you own or have permission to save. DRM-protected and restricted content is not supported.", color = Muted, fontSize = 11.sp)
-                    }
+                     }
                     1 -> DownloadList(context, refreshDownloads) { refreshDownloads++ }
                     2 -> ExtractorHistory(context)
                     else -> DownloaderSettings(context, autoBestQuality, downloadFolder, { enabled -> autoBestQuality = enabled; context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit().putBoolean("auto_best_quality", enabled).apply() }, { folder -> downloadFolder = folder; context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit().putString("download_folder", folder).apply() })
