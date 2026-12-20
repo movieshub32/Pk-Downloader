@@ -30,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Settings
@@ -225,7 +226,15 @@ private fun PkDownloaderApp() {
                                                     }) { Text("CLEAR ALL") }
                                                 }
                                                 queuedTitles.forEachIndexed { queueIndex, title ->
-                                                    Text((queueIndex + 1).toString() + ". " + title, color = Muted, fontSize = 12.sp, maxLines = 1)
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Text((queueIndex + 1).toString() + ". " + title, color = Muted, fontSize = 12.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                                                        IconButton(onClick = {
+                                                            context.startService(android.content.Intent(context, ExtractorDownloadService::class.java)
+                                                                .setAction(ExtractorDownloadService.ACTION_REMOVE_QUEUED)
+                                                                .putExtra(ExtractorDownloadService.EXTRA_QUEUE_INDEX, queueIndex))
+                                                            message = "Removed from waiting queue."
+                                                        }) { Icon(Icons.Default.Delete, contentDescription = "Remove queued download", tint = Muted) }
+                                                    }
                                                 }
                                             }
                                         }
