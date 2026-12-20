@@ -139,7 +139,9 @@ class ExtractorDownloadService : Service() {
                     downloaded = File(data.getString("filepath"))
                     mediaTitle = data.optString("title", "download")
                 }
-                if (controlFile.exists() && controlFile.readText().trim() == "cancel") {
+                val finalCommand = if (controlFile.exists()) controlFile.readText().trim() else ""
+                if (finalCommand == "pause") throw RuntimeException("PK_DOWNLOADER_PAUSE")
+                if (finalCommand == "cancel") {
                     cleanPartial()
                     prefs.edit().putString("status", "cancelled").apply()
                     addHistory(prefs.getString("title", "Media download").orEmpty(), "Cancelled", url)
