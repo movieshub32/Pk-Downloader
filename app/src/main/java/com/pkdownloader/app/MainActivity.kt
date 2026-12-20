@@ -9,6 +9,12 @@ import android.os.Environment
 import android.database.Cursor
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import com.chaquo.python.Python
+import com.chaquo.python.android.AndroidPlatform
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +59,10 @@ private fun PkDownloaderApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf("Paste a direct media link to download.") }
     var refreshDownloads by remember { mutableIntStateOf(0) }
+    var extracting by remember { mutableStateOf(false) }
+    var extractedTitle by remember { mutableStateOf("") }
+    var extractedFormats by remember { mutableStateOf(listOf<String>()) }
+    val scope = rememberCoroutineScope()
     val site = remember(url) { detectSite(url) }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Page, surface = Panel, onBackground = Color.White, onSurface = Color.White)) {
@@ -92,6 +102,52 @@ private fun PkDownloaderApp() {
                                         Text(site, color = Color(0xFFB8BEFF), modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                     Text("Source detected from URL", color = Muted, fontSize = 12.sp)
+                                }
+                                OutlinedButton(
+                                    enabled = url.isNotBlank() && !extracting,
+                                    onClick = {
+                                        extracting = true
+                                        extractedTitle = ""
+                                        extractedFormats = emptyList()
+                                        message = "Reading media information and available formats…"
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) {
+                                                runCatching {
+                                                    if (!Python.isStarted()) Python.start(AndroidPlatform(context))
+                                                    Python.getInstance().getModule("extractor").callAttr("inspect_url", url.trim()).toString()
+                                                }
+                                            }
+                                            result.onSuccess { raw ->
+                                                runCatching {
+                                                    val json = JSONObject(raw)
+                                                    extractedTitle = json.optString("title", "Untitled media")
+                                                    val formats = json.optJSONArray("formats")
+                                                    extractedFormats = if (formats == null) emptyList() else (0 until formats.length()).map { i ->
+                                                        val f = formats.getJSONObject(i)
+                                                        val size = f.optLong("filesize", -1L)
+                                                        val sizeText = if (size > 0) " • " + formatBytes(size) else ""
+                                                        val codec = if (f.optString("vcodec") == "none") "Audio" else "Video"
+                                                        f.optString("format_id") + " • " + f.optString("resolution") + " • " + f.optString("ext") + " • " + codec + sizeText
+                                                    }
+                                                    message = if (extractedFormats.isEmpty()) "Media found, but no direct downloadable formats were returned." else "Formats found. Download integration is the next step."
+                                                }.onFailure { message = "Could not read extractor response: ${it.message}" }
+                                            }.onFailure { message = "Extractor error: ${it.message ?: "This source may be unsupported or restricted."}" }
+                                            extracting = false
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    if (extracting) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    else Text("ANALYZE LINK / FIND FORMATS", fontWeight = FontWeight.Bold)
+                                }
+                                if (extractedTitle.isNotBlank()) {
+                                    Text(extractedTitle, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                    extractedFormats.take(30).forEach { format ->
+                                        Surface(color = Color(0xFF202A3B), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                            Text(format, color = Color(0xFFD5DAE5), modifier = Modifier.padding(11.dp), fontSize = 12.sp)
+                                        }
+                                    }
                                 }
                                 Button(onClick = {
                                     val parsed = runCatching { URI(url.trim()) }.getOrNull()
