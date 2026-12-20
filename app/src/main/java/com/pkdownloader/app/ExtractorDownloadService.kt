@@ -20,6 +20,7 @@ import java.util.concurrent.Executors
 class ExtractorDownloadService : Service() {
     private val executor = Executors.newSingleThreadExecutor()
     @Volatile private var running = false
+    @Volatile private var progressThread: Thread? = null
     private val prefs by lazy { getSharedPreferences("extractor_download", Context.MODE_PRIVATE) }
     private val dir by lazy { File(filesDir, "extractor-download").apply { mkdirs() } }
     private val progressFile by lazy { File(dir, "progress.json") }
@@ -57,8 +58,10 @@ class ExtractorDownloadService : Service() {
                     prefs.edit().putString("status", "cancelled").apply()
                     addHistory(prefs.getString("title", "Media download").orEmpty(), "Cancelled", prefs.getString("url", "").orEmpty())
                     updateNotification("Download cancelled", 0, false)
-                    stopForeground(STOP_FOREGROUND_DETACH)
-                    stopSelf()
+                    if (!startNextQueued()) {
+                        stopForeground(STOP_FOREGROUND_DETACH)
+                        stopSelf()
+                    }
                 } else {
                     prefs.edit().putString("status", "cancelling").apply()
                     updateNotification("Cancelling download…", 0, false)
@@ -76,6 +79,8 @@ class ExtractorDownloadService : Service() {
 
     private fun beginDownload() {
         if (running) return
+        progressThread?.interrupt()
+        progressThread = null
         running = true
         startForeground(NOTIFICATION_ID, notification("Preparing download…", 0, false))
         executor.execute {
@@ -124,6 +129,8 @@ class ExtractorDownloadService : Service() {
                 }
             } finally {
                 running = false
+                progressThread?.interrupt()
+                progressThread = null
                 progressFile.delete()
                 if (prefs.getString("status", "") != "paused") {
                     if (!startNextQueued()) {
@@ -133,7 +140,7 @@ class ExtractorDownloadService : Service() {
                 }
             }
         }
-        Thread {
+        progressThread = Thread {
             while (running) {
                 val data = runCatching { if (progressFile.exists()) JSONObject(progressFile.readText()) else null }.getOrNull()
                 if (data != null) {
@@ -149,7 +156,8 @@ class ExtractorDownloadService : Service() {
                 }
                 try { Thread.sleep(900) } catch (_: InterruptedException) { break }
             }
-        }.start()
+        }.also { it.name = "PkDownloaderProgress" }
+        progressThread?.start()
     }
 
     private fun addHistory(name: String, status: String, url: String) {
