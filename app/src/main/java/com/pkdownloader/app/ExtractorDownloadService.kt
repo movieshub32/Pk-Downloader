@@ -73,6 +73,10 @@ class ExtractorDownloadService : Service() {
                     beginDownload()
                 }
             }
+            ACTION_CLEAR_QUEUE -> {
+                prefs.edit().putString("queue", "[]").apply()
+                updateNotification("Waiting queue cleared", prefs.getInt("progress", 0), running)
+            }
         }
         return START_STICKY
     }
@@ -269,6 +273,7 @@ class ExtractorDownloadService : Service() {
         const val ACTION_PAUSE = "com.pkdownloader.PAUSE"
         const val ACTION_RESUME = "com.pkdownloader.RESUME"
         const val ACTION_CANCEL = "com.pkdownloader.CANCEL"
+        const val ACTION_CLEAR_QUEUE = "com.pkdownloader.CLEAR_QUEUE"
         const val EXTRA_URL = "url"
         const val EXTRA_FORMAT = "format"
         const val EXTRA_TITLE = "title"
