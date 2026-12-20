@@ -46,8 +46,16 @@ class ExtractorDownloadService : Service() {
             ACTION_PAUSE -> controlFile.writeText("pause")
             ACTION_CANCEL -> {
                 controlFile.writeText("cancel")
-                prefs.edit().putString("status", "cancelling").apply()
-                updateNotification("Cancelling download…", 0, false)
+                if (!running) {
+                    cleanPartial()
+                    prefs.edit().putString("status", "cancelled").apply()
+                    updateNotification("Download cancelled", 0, false)
+                    stopForeground(STOP_FOREGROUND_DETACH)
+                    stopSelf()
+                } else {
+                    prefs.edit().putString("status", "cancelling").apply()
+                    updateNotification("Cancelling download…", 0, false)
+                }
             }
             ACTION_RESUME -> {
                 if (!running) {
