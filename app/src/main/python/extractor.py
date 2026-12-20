@@ -1,4 +1,5 @@
 import json
+import os
 from yt_dlp import YoutubeDL
 
 def inspect_url(url):
@@ -49,11 +50,29 @@ def inspect_url(url):
     return json.dumps(result, ensure_ascii=False)
 
 
-def download_format(url, format_id, output_template):
+def download_format(url, format_id, output_template, progress_path=None):
     if not isinstance(url, str) or not url.strip().startswith(("https://", "http://")):
         raise ValueError("Please provide a valid http or https URL")
     if not isinstance(format_id, str) or not format_id.strip():
         raise ValueError("A format must be selected")
+    def progress_hook(data):
+        if not progress_path:
+            return
+        payload = {
+            "status": data.get("status", "downloading"),
+            "downloaded": data.get("downloaded_bytes", 0),
+            "total": data.get("total_bytes") or data.get("total_bytes_estimate") or 0,
+            "speed": data.get("speed") or 0,
+            "eta": data.get("eta") or 0,
+        }
+        temporary = progress_path + ".tmp"
+        try:
+            with open(temporary, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle)
+            os.replace(temporary, progress_path)
+        except OSError:
+            pass
+
     options = {
         "quiet": True,
         "no_warnings": True,
@@ -62,6 +81,7 @@ def download_format(url, format_id, output_template):
         "continuedl": True,
         "format": format_id.strip(),
         "outtmpl": output_template,
+        "progress_hooks": [progress_hook],
     }
     with YoutubeDL(options) as ydl:
         info = ydl.extract_info(url.strip(), download=True)
