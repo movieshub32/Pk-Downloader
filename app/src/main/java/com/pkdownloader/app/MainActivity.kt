@@ -1,6 +1,9 @@
 package com.pkdownloader.app
 
 import android.app.DownloadManager
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContentValues
@@ -10,6 +13,8 @@ import android.os.Bundle
 import android.os.Environment
 import android.database.Cursor
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
@@ -74,8 +79,12 @@ private fun PkDownloaderApp() {
     var queuedCount by remember { mutableIntStateOf(0) }
     var autoBestQuality by remember { mutableStateOf(context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).getBoolean("auto_best_quality", true)) }
     val scope = rememberCoroutineScope()
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val site = remember(url) { detectSite(url) }
     LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         val prefs = context.getSharedPreferences("extractor_download", Context.MODE_PRIVATE)
         while (true) {
             val status = prefs.getString("status", "").orEmpty()
