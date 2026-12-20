@@ -591,6 +591,6 @@ private fun detectSite(raw: String): String {
 
 
 private fun extractUrl(text: String): String =
-    Regex("https?://\\\\S+").find(text)?.value?.trimEnd(')', ',', '.', '"', '\\'') ?: text.trim()
+    Regex("https?://[^\\s]+").find(text)?.value?.trimEnd(')', ',', '.') ?: text.trim()
 
 private fun safeFolderName(value: String): String = value.replace(Regex("[^A-Za-z0-9 _.-]"), "_").trim().trim('.').take(60).ifBlank { "Pk Downloader" }
