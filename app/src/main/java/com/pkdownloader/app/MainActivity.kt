@@ -402,7 +402,10 @@ private fun ExtractorHistory(context: Context) {
 private fun DownloadList(context: Context, refreshKey: Int) {
     val items = remember(refreshKey) { queryDownloads(context) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Downloads", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Downloads", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = { /* the parent refreshes when this tab is reopened */ }) { Text("LIVE STATUS") }
+        }
         if (items.isEmpty()) {
             InfoPanel("No downloads yet", "Direct media downloads started from Home will appear here.")
         } else {
@@ -412,8 +415,17 @@ private fun DownloadList(context: Context, refreshKey: Int) {
                         Text(item.name, color = Color.White, fontWeight = FontWeight.SemiBold)
                         Text(item.status, color = Muted, fontSize = 12.sp)
                         if (item.total > 0) {
-                            LinearProgressIndicator(progress = { item.downloaded.toFloat() / item.total.toFloat() }, modifier = Modifier.fillMaxWidth(), color = Accent)
+                            LinearProgressIndicator(progress = { (item.downloaded.toFloat() / item.total.toFloat()).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = Accent)
                             Text("${(item.downloaded * 100 / item.total).coerceIn(0, 100)}% • ${formatBytes(item.downloaded)} / ${formatBytes(item.total)}", color = Muted, fontSize = 11.sp)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            TextButton(onClick = {
+                                val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                                manager.remove(item.id)
+                            }) {
+                                Icon(Icons.Default.Delete, contentDescription = null, tint = Muted)
+                                Text(if (item.status == "Downloading" || item.status == "Waiting" || item.status == "Paused by Android") "CANCEL" else "DELETE")
+                            }
                         }
                     }
                 }
@@ -425,7 +437,7 @@ private fun DownloadList(context: Context, refreshKey: Int) {
 
 private data class ExtractedFormat(val id: String, val label: String, val downloadable: Boolean, val height: Int, val videoOnly: Boolean = false, val audioOnly: Boolean = false, val bitrate: Double = 0.0, val merge: Boolean = false)
 
-private data class DownloadItem(val name: String, val status: String, val downloaded: Long, val total: Long, val time: Long)
+private data class DownloadItem(val id: Long, val name: String, val status: String, val downloaded: Long, val total: Long, val time: Long)
 
 private fun safeMediaName(value: String): String {
     val cleaned = value.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().take(100)
@@ -469,6 +481,7 @@ private fun queryDownloads(context: Context): List<DownloadItem> {
     val cursor: Cursor = manager.query(DownloadManager.Query())
     val result = mutableListOf<DownloadItem>()
     cursor.use {
+        val idCol = it.getColumnIndex(DownloadManager.COLUMN_ID)
         val titleCol = it.getColumnIndex(DownloadManager.COLUMN_TITLE)
         val statusCol = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
         val downloadedCol = it.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
@@ -483,7 +496,7 @@ private fun queryDownloads(context: Context): List<DownloadItem> {
                 DownloadManager.STATUS_RUNNING -> "Downloading"
                 else -> "Unknown"
             }
-            result += DownloadItem(it.getString(titleCol) ?: "Download", status, it.getLong(downloadedCol), it.getLong(totalCol), if (timeCol >= 0) it.getLong(timeCol) else 0L)
+            result += DownloadItem(it.getLong(idCol), it.getString(titleCol) ?: "Download", status, it.getLong(downloadedCol), it.getLong(totalCol), if (timeCol >= 0) it.getLong(timeCol) else 0L)
         }
     }
     return result.reversed()
