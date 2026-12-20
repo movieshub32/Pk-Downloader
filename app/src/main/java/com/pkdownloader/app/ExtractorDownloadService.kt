@@ -49,6 +49,7 @@ class ExtractorDownloadService : Service() {
                 if (!running) {
                     cleanPartial()
                     prefs.edit().putString("status", "cancelled").apply()
+                    addHistory(prefs.getString("title", "Media download").orEmpty(), "Cancelled", prefs.getString("url", "").orEmpty())
                     updateNotification("Download cancelled", 0, false)
                     stopForeground(STOP_FOREGROUND_DETACH)
                     stopSelf()
@@ -92,6 +93,7 @@ class ExtractorDownloadService : Service() {
                     publish(downloaded, name)
                     downloaded.delete()
                     prefs.edit().putString("status", "completed").putString("saved_name", name).apply()
+                    addHistory(name, "Completed", url)
                     updateNotification("Download complete: $name", 100, false)
                 }
             } catch (error: Throwable) {
@@ -104,10 +106,12 @@ class ExtractorDownloadService : Service() {
                     "cancel" -> {
                         cleanPartial()
                         prefs.edit().putString("status", "cancelled").apply()
+                        addHistory(prefs.getString("title", "Media download").orEmpty(), "Cancelled", prefs.getString("url", "").orEmpty())
                         updateNotification("Download cancelled", 0, false)
                     }
                     else -> {
                         prefs.edit().putString("status", "failed").putString("error", error.message ?: "Unknown error").apply()
+                        addHistory(prefs.getString("title", "Media download").orEmpty(), "Failed", prefs.getString("url", "").orEmpty())
                         updateNotification("Download failed: ${error.message ?: "Unknown error"}", 0, false)
                     }
                 }
@@ -137,6 +141,21 @@ class ExtractorDownloadService : Service() {
                 try { Thread.sleep(900) } catch (_: InterruptedException) { break }
             }
         }.start()
+    }
+
+    private fun addHistory(name: String, status: String, url: String) {
+        val old = runCatching { org.json.JSONArray(prefs.getString("history", "[]")) }.getOrElse { org.json.JSONArray() }
+        val item = JSONObject().apply {
+            put("name", name)
+            put("status", status)
+            put("url", url)
+            put("time", System.currentTimeMillis())
+        }
+        val updated = org.json.JSONArray().apply {
+            put(item)
+            for (index in 0 until minOf(old.length(), 99)) put(old.getJSONObject(index))
+        }
+        prefs.edit().putString("history", updated.toString()).apply()
     }
 
     private fun cleanPartial() {
