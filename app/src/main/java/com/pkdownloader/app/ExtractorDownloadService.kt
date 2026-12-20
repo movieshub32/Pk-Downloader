@@ -136,7 +136,7 @@ class ExtractorDownloadService : Service() {
                     val detail = "Downloading $percent% • ${formatBytes(speed)}/s • ETA ${eta}s"
                     updateNotification(detail, percent, true)
                     prefs.edit().putString("status", "downloading").putInt("progress", percent)
-                        .putString("detail", detail).apply()
+                        .putString("detail", detail).putLong("speed", speed).putLong("eta", eta).apply()
                 }
                 try { Thread.sleep(900) } catch (_: InterruptedException) { break }
             }
