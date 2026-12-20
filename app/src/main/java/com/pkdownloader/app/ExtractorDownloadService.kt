@@ -241,7 +241,10 @@ class ExtractorDownloadService : Service() {
     }
 
     private fun cleanPartial() {
-        dir.listFiles()?.filter { it.name.startsWith("media-") }?.forEach { it.delete() }
+        dir.listFiles()?.filter {
+            it.name.startsWith("media-") || it.name.startsWith("video-stream") ||
+                it.name.startsWith("audio-stream") || it.name.startsWith("merged-output")
+        }?.forEach { it.delete() }
     }
 
     private fun publish(file: File, name: String) {
