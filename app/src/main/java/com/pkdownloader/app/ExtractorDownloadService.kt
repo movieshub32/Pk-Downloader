@@ -12,6 +12,8 @@ import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
+import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.ReturnCode
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
@@ -102,18 +104,45 @@ class ExtractorDownloadService : Service() {
                 val template = prefs.getString("template", File(dir, "media-%(ext)s").absolutePath).orEmpty()
                 prefs.edit().putString("status", "downloading").apply()
                 if (!Python.isStarted()) Python.start(AndroidPlatform(applicationContext))
-                val raw = Python.getInstance().getModule("extractor")
-                    .callAttr("download_format", url, format, template, progressFile.absolutePath, controlFile.absolutePath).toString()
+                val module = Python.getInstance().getModule("extractor")
+                val mergeParts = format.split(":", limit = 3)
+                val downloaded: File
+                val mediaTitle: String
+                if (mergeParts.size == 3 && mergeParts[0] == "merge") {
+                    val raw = module.callAttr("download_separate", url, mergeParts[1], mergeParts[2], dir.absolutePath, progressFile.absolutePath, controlFile.absolutePath).toString()
+                    val streams = JSONObject(raw)
+                    val video = File(streams.getString("video_path"))
+                    val audio = File(streams.getString("audio_path"))
+                    mediaTitle = streams.optString("title", "download")
+                    val command = controlFile.readText().trim()
+                    if (command == "pause") throw RuntimeException("PK_DOWNLOADER_PAUSE")
+                    if (command == "cancel") throw RuntimeException("PK_DOWNLOADER_CANCEL")
+                    updateNotification("Merging video and audio…", 99, true)
+                    prefs.edit().putInt("progress", 99).putString("detail", "Merging video and audio…").apply()
+                    val mp4 = File(dir, "merged-output.mp4")
+                    val mkv = File(dir, "merged-output.mkv")
+                    mp4.delete(); mkv.delete()
+                    val mp4Session = FFmpegKit.executeWithArguments(arrayOf("-y", "-i", video.absolutePath, "-i", audio.absolutePath, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", mp4.absolutePath))
+                    downloaded = if (ReturnCode.isSuccess(mp4Session.returnCode) && mp4.exists() && mp4.length() > 0L) mp4 else {
+                        val mkvSession = FFmpegKit.executeWithArguments(arrayOf("-y", "-i", video.absolutePath, "-i", audio.absolutePath, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", mkv.absolutePath))
+                        if (!ReturnCode.isSuccess(mkvSession.returnCode) || !mkv.exists() || mkv.length() == 0L) error("Could not merge the selected video and audio streams.")
+                        mkv
+                    }
+                    video.delete(); audio.delete()
+                } else {
+                    val raw = module.callAttr("download_format", url, format, template, progressFile.absolutePath, controlFile.absolutePath).toString()
+                    val data = JSONObject(raw)
+                    downloaded = File(data.getString("filepath"))
+                    mediaTitle = data.optString("title", "download")
+                }
                 if (controlFile.exists() && controlFile.readText().trim() == "cancel") {
                     cleanPartial()
                     prefs.edit().putString("status", "cancelled").apply()
                     addHistory(prefs.getString("title", "Media download").orEmpty(), "Cancelled", url)
                     updateNotification("Download cancelled", 0, false)
                 } else {
-                    val data = JSONObject(raw)
-                    val downloaded = File(data.getString("filepath"))
                     if (!downloaded.exists() || downloaded.length() == 0L) error("No downloaded media file was created.")
-                    val name = safeName(data.optString("title", "Pk-Downloader")) + "." + downloaded.extension.ifBlank { "mp4" }
+                    val name = safeName(mediaTitle) + "." + downloaded.extension.ifBlank { "mp4" }
                     publish(downloaded, name)
                     downloaded.delete()
                     prefs.edit().putString("status", "completed").putString("saved_name", name).apply()
@@ -125,7 +154,7 @@ class ExtractorDownloadService : Service() {
                 when (command) {
                     "pause" -> {
                         prefs.edit().putString("status", "paused").apply()
-                        updateNotification("Paused — tap Resume to continue", 0, true)
+                        updateNotification("Paused — tap Resume to continue", prefs.getInt("progress", 0), false)
                     }
                     "cancel" -> {
                         cleanPartial()
@@ -220,7 +249,7 @@ class ExtractorDownloadService : Service() {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, when (file.extension.lowercase(Locale.ROOT)) {
-                    "mp3" -> "audio/mpeg"; "m4a" -> "audio/mp4"; "webm" -> "video/webm"; else -> "video/mp4"
+                    "mp3" -> "audio/mpeg"; "m4a" -> "audio/mp4"; "webm" -> "video/webm"; "mkv" -> "video/x-matroska"; else -> "video/mp4"
                 })
                 put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Pk Downloader")
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
