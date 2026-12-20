@@ -409,14 +409,49 @@ private fun ExtractorHistory(context: Context) {
 @Composable
 private fun DownloadList(context: Context, refreshKey: Int, onRefresh: () -> Unit) {
     val items = remember(refreshKey) { queryDownloads(context) }
+    val extractorPrefs = context.getSharedPreferences("extractor_download", Context.MODE_PRIVATE)
+    val extractorStatus = extractorPrefs.getString("status", "").orEmpty()
+    val extractorTitle = extractorPrefs.getString("title", "Media download").orEmpty()
+    val extractorProgress = extractorPrefs.getInt("progress", 0).coerceIn(0, 100)
+    val extractorSpeed = extractorPrefs.getLong("speed", 0L)
+    val extractorEta = extractorPrefs.getLong("eta", 0L)
+    val queue = runCatching { org.json.JSONArray(extractorPrefs.getString("queue", "[]")) }.getOrElse { org.json.JSONArray() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Downloads", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             TextButton(onClick = onRefresh) { Text("REFRESH") }
         }
-        if (items.isEmpty()) {
-            InfoPanel("No downloads yet", "Direct media downloads started from Home will appear here.")
-        } else {
+        if (extractorStatus in setOf("queued", "downloading", "paused", "cancelling")) {
+            Surface(color = Panel, shape = RoundedCornerShape(15.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(extractorTitle, color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("Extractor • " + extractorStatus.uppercase(Locale.ROOT), color = Muted, fontSize = 12.sp)
+                    LinearProgressIndicator(progress = { extractorProgress / 100f }, modifier = Modifier.fillMaxWidth(), color = Accent)
+                    Text("$extractorProgress% • ${if (extractorSpeed > 0L) formatBytes(extractorSpeed) + "/s" else "Waiting"} • ${if (extractorEta > 0L) "ETA ${extractorEta}s" else ""}", color = Muted, fontSize = 11.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        if (extractorStatus == "paused") {
+                            TextButton(onClick = { context.startService(android.content.Intent(context, ExtractorDownloadService::class.java).setAction(ExtractorDownloadService.ACTION_RESUME)) }) { Text("RESUME") }
+                        } else if (extractorStatus == "downloading" || extractorStatus == "queued") {
+                            TextButton(onClick = { context.startService(android.content.Intent(context, ExtractorDownloadService::class.java).setAction(ExtractorDownloadService.ACTION_PAUSE)) }) { Text("PAUSE") }
+                        }
+                        TextButton(onClick = { context.startService(android.content.Intent(context, ExtractorDownloadService::class.java).setAction(ExtractorDownloadService.ACTION_CANCEL)) }) { Text("CANCEL") }
+                    }
+                }
+            }
+        }
+        if (queue.length() > 0) {
+            Surface(color = Panel, shape = RoundedCornerShape(15.dp), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("Waiting queue (${queue.length()})", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    for (index in 0 until queue.length()) {
+                        Text("${index + 1}. ${queue.optJSONObject(index)?.optString("title", "Queued download") ?: "Queued download"}", color = Muted, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+        if (items.isEmpty() && extractorStatus !in setOf("queued", "downloading", "paused", "cancelling")) {
+            InfoPanel("No downloads yet", "Your direct-file and extractor downloads will appear here.")
+        } else if (items.isNotEmpty()) {
             items.forEach { item ->
                 Surface(color = Panel, shape = RoundedCornerShape(15.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -440,7 +475,7 @@ private fun DownloadList(context: Context, refreshKey: Int, onRefresh: () -> Uni
                 }
             }
         }
-        Text("Refresh this tab by switching away and back. Android also shows ongoing download notifications.", color = Muted, fontSize = 11.sp)
+        Text("Direct downloads use Android DownloadManager. Extractor downloads run in the background with notification controls.", color = Muted, fontSize = 11.sp)
     }
 }
 
