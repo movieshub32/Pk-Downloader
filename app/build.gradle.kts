@@ -11,8 +11,8 @@ android {
         applicationId = "com.pkdownloader.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.2.3"
+        versionCode = 7
+        versionName = "1.2.4"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     buildFeatures { compose = true }
@@ -27,6 +27,10 @@ chaquopy {
         version = "3.11"
         pip {
             install("yt-dlp")
+        }
+        // Keep app-owned Python sources in the APK for deterministic module loading.
+        pyc {
+            src = false
         }
     }
 }
