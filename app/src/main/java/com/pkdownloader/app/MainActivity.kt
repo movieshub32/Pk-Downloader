@@ -548,6 +548,23 @@ private fun FeatureRow(title: String, detail: String) {
     }
 }
 
+private fun enqueueDirectFile(context: Context, rawUrl: String, folderName: String): Long {
+    val parsed = URI(rawUrl)
+    val name = fileName(parsed.path)
+    val request = DownloadManager.Request(Uri.parse(rawUrl))
+        .setTitle(name)
+        .setDescription("Downloading with Pk Downloader")
+        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        .setAllowedOverMetered(true)
+        .setAllowedOverRoaming(false)
+        .setDestinationInExternalPublicDir(
+            Environment.DIRECTORY_DOWNLOADS + "/" + safeFolderName(folderName),
+            name
+        )
+    val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    return manager.enqueue(request)
+}
+
 private fun fileName(path: String?): String {
     val raw = path?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "downloaded-media"
     return raw.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120)
