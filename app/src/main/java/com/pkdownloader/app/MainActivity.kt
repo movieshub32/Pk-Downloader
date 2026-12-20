@@ -77,6 +77,7 @@ private fun PkDownloaderApp() {
     var extractedSpeed by remember { mutableStateOf("") }
     var extractedEta by remember { mutableStateOf("") }
     var queuedCount by remember { mutableIntStateOf(0) }
+    var queuedTitles by remember { mutableStateOf(listOf<String>()) }
     var autoBestQuality by remember { mutableStateOf(context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).getBoolean("auto_best_quality", true)) }
     val scope = rememberCoroutineScope()
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -93,7 +94,9 @@ private fun PkDownloaderApp() {
             val currentEta = prefs.getLong("eta", 0L)
             extractedSpeed = if (currentSpeed > 0L) formatBytes(currentSpeed) + "/s" else ""
             extractedEta = if (currentEta > 0L) "ETA " + currentEta + "s" else ""
-            queuedCount = runCatching { org.json.JSONArray(prefs.getString("queue", "[]")).length() }.getOrDefault(0)
+            val queued = runCatching { org.json.JSONArray(prefs.getString("queue", "[]")) }.getOrElse { org.json.JSONArray() }
+            queuedCount = queued.length()
+            queuedTitles = (0 until queued.length()).map { queued.getJSONObject(it).optString("title", "Queued download") }
             downloadingExtracted = status == "queued" || status == "downloading" || status == "cancelling"
             when (status) {
                 "paused" -> message = "Download paused. Tap Resume to continue."
@@ -211,7 +214,22 @@ private fun PkDownloaderApp() {
                                         LinearProgressIndicator(progress = { extractedProgress }, modifier = Modifier.fillMaxWidth(), color = Accent)
                                         Text((extractedProgress * 100).toInt().toString() + "%  " + listOf(extractedSpeed, extractedEta).filter { it.isNotBlank() }.joinToString(" • "), color = Muted, fontSize = 11.sp)
                                     }
-                                    if (queuedCount > 0) Text("$queuedCount download(s) waiting in queue", color = Muted, fontSize = 11.sp)
+                                    if (queuedCount > 0) {
+                                        Surface(color = Color(0xFF202A3B), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text("Waiting queue ($queuedCount)", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                                    TextButton(onClick = {
+                                                        context.startService(android.content.Intent(context, ExtractorDownloadService::class.java).setAction(ExtractorDownloadService.ACTION_CLEAR_QUEUE))
+                                                        message = "Waiting queue cleared."
+                                                    }) { Text("CLEAR ALL") }
+                                                }
+                                                queuedTitles.forEachIndexed { queueIndex, title ->
+                                                    Text((queueIndex + 1).toString() + ". " + title, color = Muted, fontSize = 12.sp, maxLines = 1)
+                                                }
+                                            }
+                                        }
+                                    }
                                     Button(
                                         enabled = selectedFormatId.isNotBlank() && !extracting,
                                         onClick = {
