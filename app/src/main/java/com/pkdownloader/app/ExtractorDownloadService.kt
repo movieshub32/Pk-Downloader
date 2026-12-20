@@ -1,0 +1,210 @@
+package com.pkdownloader.app
+
+import android.app.*
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.IBinder
+import android.provider.MediaStore
+import androidx.core.app.NotificationCompat
+import com.chaquo.python.Python
+import com.chaquo.python.android.AndroidPlatform
+import org.json.JSONObject
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.Executors
+
+class ExtractorDownloadService : Service() {
+    private val executor = Executors.newSingleThreadExecutor()
+    @Volatile private var running = false
+    private val prefs by lazy { getSharedPreferences("extractor_download", Context.MODE_PRIVATE) }
+    private val dir by lazy { File(filesDir, "extractor-download").apply { mkdirs() } }
+    private val progressFile by lazy { File(dir, "progress.json") }
+    private val controlFile by lazy { File(dir, "control.txt") }
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action ?: ACTION_RESUME) {
+            ACTION_START -> {
+                val url = intent?.getStringExtra(EXTRA_URL).orEmpty()
+                val format = intent?.getStringExtra(EXTRA_FORMAT).orEmpty()
+                val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty()
+                if (url.isBlank() || format.isBlank()) { stopSelf(); return START_NOT_STICKY }
+                val template = File(dir, "media-%(ext)s").absolutePath
+                prefs.edit().putString("url", url).putString("format", format)
+                    .putString("title", title).putString("template", template).putString("status", "queued").apply()
+                controlFile.writeText("")
+                beginDownload()
+            }
+            ACTION_PAUSE -> controlFile.writeText("pause")
+            ACTION_CANCEL -> {
+                controlFile.writeText("cancel")
+                prefs.edit().putString("status", "cancelling").apply()
+                updateNotification("Cancelling download…", 0, false)
+            }
+            ACTION_RESUME -> {
+                if (!running) {
+                    controlFile.writeText("")
+                    beginDownload()
+                }
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun beginDownload() {
+        if (running) return
+        running = true
+        startForeground(NOTIFICATION_ID, notification("Preparing download…", 0, false))
+        executor.execute {
+            try {
+                val url = prefs.getString("url", "").orEmpty()
+                val format = prefs.getString("format", "").orEmpty()
+                val template = prefs.getString("template", File(dir, "media-%(ext)s").absolutePath).orEmpty()
+                prefs.edit().putString("status", "downloading").apply()
+                if (!Python.isStarted()) Python.start(AndroidPlatform(applicationContext))
+                val raw = Python.getInstance().getModule("extractor")
+                    .callAttr("download_format", url, format, template, progressFile.absolutePath, controlFile.absolutePath).toString()
+                if (controlFile.exists() && controlFile.readText().trim() == "cancel") {
+                    cleanPartial()
+                    prefs.edit().putString("status", "cancelled").apply()
+                    updateNotification("Download cancelled", 0, false)
+                } else {
+                    val data = JSONObject(raw)
+                    val downloaded = File(data.getString("filepath"))
+                    if (!downloaded.exists() || downloaded.length() == 0L) error("No downloaded media file was created.")
+                    val name = safeName(data.optString("title", "Pk-Downloader")) + "." + downloaded.extension.ifBlank { "mp4" }
+                    publish(downloaded, name)
+                    downloaded.delete()
+                    prefs.edit().putString("status", "completed").putString("saved_name", name).apply()
+                    updateNotification("Download complete: $name", 100, false)
+                }
+            } catch (error: Throwable) {
+                val command = runCatching { controlFile.readText().trim() }.getOrDefault("")
+                when (command) {
+                    "pause" -> {
+                        prefs.edit().putString("status", "paused").apply()
+                        updateNotification("Paused — tap Resume to continue", 0, true)
+                    }
+                    "cancel" -> {
+                        cleanPartial()
+                        prefs.edit().putString("status", "cancelled").apply()
+                        updateNotification("Download cancelled", 0, false)
+                    }
+                    else -> {
+                        prefs.edit().putString("status", "failed").putString("error", error.message ?: "Unknown error").apply()
+                        updateNotification("Download failed: ${error.message ?: "Unknown error"}", 0, false)
+                    }
+                }
+            } finally {
+                running = false
+                progressFile.delete()
+                if (prefs.getString("status", "") != "paused") {
+                    stopForeground(STOP_FOREGROUND_DETACH)
+                    stopSelf()
+                }
+            }
+        }
+        Thread {
+            while (running) {
+                val data = runCatching { if (progressFile.exists()) JSONObject(progressFile.readText()) else null }.getOrNull()
+                if (data != null) {
+                    val total = data.optLong("total", 0L)
+                    val done = data.optLong("downloaded", 0L)
+                    val percent = if (total > 0) (done * 100 / total).toInt().coerceIn(0, 99) else 0
+                    val speed = data.optDouble("speed", 0.0).toLong()
+                    val eta = data.optLong("eta", 0L)
+                    val detail = "Downloading $percent% • ${formatBytes(speed)}/s • ETA ${eta}s"
+                    updateNotification(detail, percent, true)
+                    prefs.edit().putString("status", "downloading").putInt("progress", percent)
+                        .putString("detail", detail).apply()
+                }
+                try { Thread.sleep(900) } catch (_: InterruptedException) { break }
+            }
+        }.start()
+    }
+
+    private fun cleanPartial() {
+        dir.listFiles()?.filter { it.name.startsWith("media-") }?.forEach { it.delete() }
+    }
+
+    private fun publish(file: File, name: String) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, when (file.extension.lowercase(Locale.ROOT)) {
+                    "mp3" -> "audio/mpeg"; "m4a" -> "audio/mp4"; "webm" -> "video/webm"; else -> "video/mp4"
+                })
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Pk Downloader")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("Cannot create output file.")
+            try {
+                contentResolver.openOutputStream(uri)?.use { output -> file.inputStream().use { it.copyTo(output) } }
+                    ?: error("Cannot write output file.")
+                contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            } catch (e: Throwable) { contentResolver.delete(uri, null, null); throw e }
+        } else {
+            val folder = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Pk Downloader").apply { mkdirs() }
+            file.copyTo(File(folder, name), overwrite = true)
+        }
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Media downloads", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+    }
+
+    private fun notification(text: String, progress: Int, controls: Boolean): Notification {
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Pk Downloader").setContentText(text)
+            .setOnlyAlertOnce(true).setOngoing(controls)
+        if (controls) {
+            builder.addAction(0, "Pause", actionPending(ACTION_PAUSE, 1))
+            builder.addAction(0, "Cancel", actionPending(ACTION_CANCEL, 2))
+        } else if (prefs.getString("status", "") == "paused") {
+            builder.addAction(0, "Resume", actionPending(ACTION_RESUME, 3))
+            builder.addAction(0, "Cancel", actionPending(ACTION_CANCEL, 2))
+        }
+        if (controls) builder.setProgress(100, progress, progress == 0)
+        return builder.build()
+    }
+
+    private fun actionPending(action: String, code: Int): PendingIntent {
+        val i = Intent(this, ExtractorDownloadService::class.java).setAction(action)
+        return PendingIntent.getService(this, code, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    private fun updateNotification(text: String, progress: Int, controls: Boolean) {
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(text, progress, controls))
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onDestroy() { executor.shutdownNow(); super.onDestroy() }
+
+    private fun safeName(value: String) = value.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().take(100).ifBlank { "Pk-Downloader-media" }
+    private fun formatBytes(value: Long): String = if (value < 1024) "$value B" else String.format(Locale.US, "%.1f MB", value / (1024f * 1024f))
+
+    companion object {
+        const val ACTION_START = "com.pkdownloader.START"
+        const val ACTION_PAUSE = "com.pkdownloader.PAUSE"
+        const val ACTION_RESUME = "com.pkdownloader.RESUME"
+        const val ACTION_CANCEL = "com.pkdownloader.CANCEL"
+        const val EXTRA_URL = "url"
+        const val EXTRA_FORMAT = "format"
+        const val EXTRA_TITLE = "title"
+        private const val CHANNEL_ID = "pk_media_downloads"
+        private const val NOTIFICATION_ID = 4107
+    }
+}
