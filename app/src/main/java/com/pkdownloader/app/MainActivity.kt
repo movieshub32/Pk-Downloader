@@ -15,6 +15,7 @@ import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import androidx.compose.foundation.layout.*
@@ -67,6 +68,9 @@ private fun PkDownloaderApp() {
     var extractedFormats by remember { mutableStateOf(listOf<ExtractedFormat>()) }
     var selectedFormatId by remember { mutableStateOf("") }
     var downloadingExtracted by remember { mutableStateOf(false) }
+    var extractedProgress by remember { mutableFloatStateOf(0f) }
+    var extractedSpeed by remember { mutableStateOf("") }
+    var extractedEta by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val site = remember(url) { detectSite(url) }
 
@@ -171,33 +175,53 @@ private fun PkDownloaderApp() {
                                             }
                                         }
                                     }
+                                    if (downloadingExtracted || extractedProgress > 0f) {
+                                        LinearProgressIndicator(progress = { extractedProgress }, modifier = Modifier.fillMaxWidth(), color = Accent)
+                                        Text((extractedProgress * 100).toInt().toString() + "%  " + listOf(extractedSpeed, extractedEta).filter { it.isNotBlank() }.joinToString(" • "), color = Muted, fontSize = 11.sp)
+                                    }
                                     Button(
                                         enabled = selectedFormatId.isNotBlank() && !downloadingExtracted && !extracting,
                                         onClick = {
                                             downloadingExtracted = true
-                                            message = "Downloading selected format. Keep the app open until it finishes."
+                                            extractedProgress = 0f
+                                            extractedSpeed = ""
+                                            extractedEta = ""
+                                            message = "Starting download…" 
                                             scope.launch {
-                                                val result = withContext(Dispatchers.IO) {
-                                                    runCatching {
-                                                        val dir = File(context.cacheDir, "extractor-downloads").apply { mkdirs() }
-                                                        val template = File(dir, "pk-" + System.currentTimeMillis() + ".%(ext)s").absolutePath
-                                                        if (!Python.isStarted()) Python.start(AndroidPlatform(context))
-                                                        val raw = Python.getInstance().getModule("extractor")
-                                                            .callAttr("download_format", url.trim(), selectedFormatId, template).toString()
-                                                        val data = JSONObject(raw)
-                                                        val downloaded = File(data.getString("filepath"))
-                                                        if (!downloaded.exists() || downloaded.length() <= 0L) error("The extractor did not create a media file.")
-                                                        val displayName = safeMediaName(data.optString("title", "Pk-Downloader")) + "." + downloaded.extension.ifBlank { "mp4" }
-                                                        val saved = publishDownloadedFile(context, downloaded, displayName)
-                                                        downloaded.delete()
-                                                        saved
+                                                val dir = File(context.cacheDir, "extractor-downloads").apply { mkdirs() }
+                                                val progressFile = File(dir, "progress-" + System.currentTimeMillis() + ".json")
+                                                val template = File(dir, "pk-" + System.currentTimeMillis() + ".%(ext)s").absolutePath
+                                                val monitor = launch(Dispatchers.IO) {
+                                                    while (downloadingExtracted) {
+                                                        val snapshot = runCatching { if (progressFile.exists()) JSONObject(progressFile.readText()) else null }.getOrNull()
+                                                        if (snapshot != null) {
+                                                            val total = snapshot.optLong("total", 0L)
+                                                            val done = snapshot.optLong("downloaded", 0L)
+                                                            if (total > 0L) extractedProgress = (done.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                                                            val speed = snapshot.optDouble("speed", 0.0)
+                                                            extractedSpeed = if (speed > 0) formatBytes(speed.toLong()) + "/s" else ""
+                                                            val eta = snapshot.optLong("eta", 0L)
+                                                            extractedEta = if (eta > 0) eta.toString() + " sec left" else ""
+                                                            message = if (total > 0) "Downloading: " + (extractedProgress * 100).toInt() + "%" else "Downloading…" 
+                                                        }
+                                                        delay(500)
                                                     }
                                                 }
-                                                message = result.fold(
-                                                    onSuccess = { "Download complete. Saved to Downloads/Pk Downloader: " + it },
-                                                    onFailure = { "Download failed: " + (it.message ?: "Unknown extractor error") }
-                                                )
+                                                val result = withContext(Dispatchers.IO) { runCatching {
+                                                    if (!Python.isStarted()) Python.start(AndroidPlatform(context))
+                                                    val raw = Python.getInstance().getModule("extractor").callAttr("download_format", url.trim(), selectedFormatId, template, progressFile.absolutePath).toString()
+                                                    val data = JSONObject(raw)
+                                                    val downloaded = File(data.getString("filepath"))
+                                                    if (!downloaded.exists() || downloaded.length() <= 0L) error("The extractor did not create a media file.")
+                                                    val displayName = safeMediaName(data.optString("title", "Pk-Downloader")) + "." + downloaded.extension.ifBlank { "mp4" }
+                                                    val saved = publishDownloadedFile(context, downloaded, displayName)
+                                                    downloaded.delete()
+                                                    saved
+                                                } }
                                                 downloadingExtracted = false
+                                                monitor.cancel()
+                                                progressFile.delete()
+                                                message = result.fold(onSuccess = { extractedProgress = 1f; "Download complete. Saved to Downloads/Pk Downloader: " + it }, onFailure = { "Download failed: " + (it.message ?: "Unknown extractor error") })
                                             }
                                         },
                                         modifier = Modifier.fillMaxWidth().height(48.dp),
