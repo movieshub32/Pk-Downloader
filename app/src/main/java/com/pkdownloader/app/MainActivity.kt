@@ -54,15 +54,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = android.graphics.Color.rgb(11, 15, 25)
         window.navigationBarColor = android.graphics.Color.rgb(11, 15, 25)
-        setContent { PkDownloaderApp() }
+        val shared = if (intent?.action == android.content.Intent.ACTION_SEND) extractUrl(intent.getStringExtra(android.content.Intent.EXTRA_TEXT).orEmpty()) else ""
+        setContent { PkDownloaderApp(shared) }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PkDownloaderApp() {
+private fun PkDownloaderApp(initialUrl: String = "") {
     val context = LocalContext.current
-    var url by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf(initialUrl) }
+    var extractorStatusState by remember { mutableStateOf("") }
     var selectedTab by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf("Paste a direct media link to download.") }
     var refreshDownloads by remember { mutableIntStateOf(0) }
@@ -112,6 +114,7 @@ private fun PkDownloaderApp() {
         }
         val prefs = context.getSharedPreferences("extractor_download", Context.MODE_PRIVATE)
         while (true) {
+            var lastStatus = prefs.getString("ui_last_status", "").orEmpty()
             val status = prefs.getString("status", "").orEmpty()
             extractedProgress = prefs.getInt("progress", 0) / 100f
             val currentSpeed = prefs.getLong("speed", 0L)
@@ -122,12 +125,18 @@ private fun PkDownloaderApp() {
             queuedCount = queued.length()
             queuedTitles = (0 until queued.length()).map { queued.getJSONObject(it).optString("title", "Queued download") }
             downloadingExtracted = status == "queued" || status == "downloading" || status == "cancelling"
-            when (status) {
-                "paused" -> message = "Download paused. Tap Resume to continue."
-                "completed" -> message = "Download complete: " + prefs.getString("saved_name", "Saved to Downloads/Pk Downloader")
-                "cancelled" -> message = "Download cancelled."
-                "failed" -> message = "Download failed: " + prefs.getString("error", "Unknown error")
-                "downloading" -> message = prefs.getString("detail", "Downloading in background…").orEmpty()
+            extractorStatusState = status
+            if (status == "downloading") {
+                message = prefs.getString("detail", "Downloading in background…").orEmpty()
+            } else if (status != lastStatus) {
+                when (status) {
+                    "paused" -> message = "Download paused. Tap Resume to continue."
+                    "completed" -> message = "Download complete: " + prefs.getString("saved_name", "Saved to Downloads/Pk Downloader")
+                    "cancelled" -> message = "Download cancelled."
+                    "failed" -> message = "Download failed: " + prefs.getString("error", "Unknown error")
+                }
+                prefs.edit().putString("ui_last_status", status).apply()
+                lastStatus = status
             }
             delay(800)
         }
@@ -160,7 +169,7 @@ private fun PkDownloaderApp() {
                                 OutlinedTextField(value = url, onValueChange = { url = it; message = "Link updated." }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Paste direct media link…") }, minLines = 2, shape = RoundedCornerShape(14.dp), trailingIcon = {
                                     IconButton(onClick = {
                                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        url = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                        url = extractUrl(clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty())
                                         message = if (url.isBlank()) "Clipboard is empty." else "Link pasted."
                                     }) { Icon(Icons.Default.ContentPaste, "Paste") }
                                 })
@@ -181,7 +190,7 @@ private fun PkDownloaderApp() {
                                             val result = withContext(Dispatchers.IO) {
                                                 runCatching {
                                                     if (!Python.isStarted()) Python.start(AndroidPlatform(context))
-                                                    Python.getInstance().getModule("pk_extractor").callAttr("inspect_url", url.trim()).toString()
+                                                    Python.getInstance().getModule("pk_extractor").callAttr("inspect_url", extractUrl(url)).toString()
                                                 }
                                             }
                                             result.onSuccess { raw ->
@@ -294,7 +303,7 @@ private fun PkDownloaderApp() {
                                         onClick = {
                                             val serviceIntent = android.content.Intent(context, ExtractorDownloadService::class.java)
                                                 .setAction(ExtractorDownloadService.ACTION_START)
-                                                .putExtra(ExtractorDownloadService.EXTRA_URL, url.trim())
+                                                .putExtra(ExtractorDownloadService.EXTRA_URL, extractUrl(url))
                                                 .putExtra(ExtractorDownloadService.EXTRA_FORMAT, selectedFormatId)
                                                 .putExtra(ExtractorDownloadService.EXTRA_TITLE, extractedTitle)
                                             androidx.core.content.ContextCompat.startForegroundService(context, serviceIntent)
