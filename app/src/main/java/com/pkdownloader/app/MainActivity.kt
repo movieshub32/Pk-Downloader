@@ -207,7 +207,6 @@ private fun PkDownloaderApp() {
                                             downloadingExtracted = true
                                             extractedProgress = 0f
                                             message = "Download started in the background. You can leave the app; use the notification or controls below."
-                                        }
                                         },
                                         modifier = Modifier.fillMaxWidth().height(48.dp),
                                         shape = RoundedCornerShape(14.dp)
