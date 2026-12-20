@@ -80,6 +80,7 @@ private fun PkDownloaderApp() {
     var queuedCount by remember { mutableIntStateOf(0) }
     var queuedTitles by remember { mutableStateOf(listOf<String>()) }
     var autoBestQuality by remember { mutableStateOf(context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).getBoolean("auto_best_quality", true)) }
+    var downloadFolder by remember { mutableStateOf(context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).getString("download_folder", "Pk Downloader").orEmpty()) }
     val scope = rememberCoroutineScope()
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val site = remember(url) { detectSite(url) }
@@ -292,7 +293,7 @@ private fun PkDownloaderApp() {
                                                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                                                 .setAllowedOverMetered(true)
                                                 .setAllowedOverRoaming(false)
-                                                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName(parsed.path))
+                                                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS + "/" + safeFolderName(context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).getString("download_folder", "Pk Downloader").orEmpty()), fileName(parsed.path))
                                             val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
                                             manager.enqueue(request)
                                             refreshDownloads++
@@ -314,7 +315,7 @@ private fun PkDownloaderApp() {
                     }
                     1 -> DownloadList(context, refreshDownloads)
                     2 -> ExtractorHistory(context)
-                    else -> DownloaderSettings(context, autoBestQuality) { enabled -> autoBestQuality = enabled; context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit().putBoolean("auto_best_quality", enabled).apply() }
+                    else -> DownloaderSettings(context, autoBestQuality, downloadFolder, { enabled -> autoBestQuality = enabled; context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit().putBoolean("auto_best_quality", enabled).apply() }, { folder -> downloadFolder = folder; context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit().putString("download_folder", folder).apply() })
                 }
             }
         }
@@ -322,7 +323,8 @@ private fun PkDownloaderApp() {
 }
 
 @Composable
-private fun DownloaderSettings(context: Context, autoBestQuality: Boolean, onAutoBestQualityChange: (Boolean) -> Unit) {
+private fun DownloaderSettings(context: Context, autoBestQuality: Boolean, downloadFolder: String, onAutoBestQualityChange: (Boolean) -> Unit, onDownloadFolderChange: (String) -> Unit) {
+    var folderDraft by remember(downloadFolder) { mutableStateOf(downloadFolder) }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Settings", fontSize = 21.sp, fontWeight = FontWeight.Bold)
         Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
@@ -335,10 +337,16 @@ private fun DownloaderSettings(context: Context, autoBestQuality: Boolean, onAut
             }
         }
         Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Save location", color = Color.White, fontWeight = FontWeight.SemiBold)
-                Text("Downloads/Pk Downloader (Android MediaStore)", color = Muted, fontSize = 12.sp)
-                Text("Downloads are saved to the public Downloads folder and can be opened from your file manager.", color = Muted, fontSize = 11.sp)
+                Text("Downloads /", color = Muted, fontSize = 12.sp)
+                OutlinedTextField(value = folderDraft, onValueChange = { folderDraft = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Folder name") }, placeholder = { Text("Pk Downloader") })
+                Button(onClick = {
+                    val clean = safeFolderName(folderDraft)
+                    folderDraft = clean
+                    onDownloadFolderChange(clean)
+                }, enabled = folderDraft.isNotBlank(), modifier = Modifier.fillMaxWidth()) { Text("SAVE DOWNLOAD FOLDER") }
+                Text("New downloads will be saved in Downloads/$downloadFolder. Existing files will not be moved.", color = Muted, fontSize = 11.sp)
             }
         }
         Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
@@ -524,3 +532,6 @@ private fun detectSite(raw: String): String {
         else -> "Website / Direct URL"
     }
 }
+
+
+private fun safeFolderName(value: String): String = value.replace(Regex("[^A-Za-z0-9 _.-]"), "_").trim().trim('.').take(60).ifBlank { "Pk Downloader" }
