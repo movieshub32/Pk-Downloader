@@ -98,3 +98,65 @@ def download_format(url, format_id, output_template, progress_path=None, control
         if not filepath:
             filepath = ydl.prepare_filename(info)
     return json.dumps({"filepath": filepath, "title": str(info.get("title") or "download")}, ensure_ascii=False)
+
+
+def download_separate(url, video_format_id, audio_format_id, output_dir, progress_path=None, control_path=None):
+    if not isinstance(url, str) or not url.strip().startswith(("https://", "http://")):
+        raise ValueError("Please provide a valid http or https URL")
+
+    def make_hook(offset, scale):
+        def hook(data):
+            if control_path:
+                try:
+                    with open(control_path, "r", encoding="utf-8") as control:
+                        command = control.read().strip().lower()
+                    if command in ("pause", "cancel"):
+                        raise RuntimeError("PK_DOWNLOADER_" + command.upper())
+                except FileNotFoundError:
+                    pass
+            if not progress_path:
+                return
+            total = data.get("total_bytes") or data.get("total_bytes_estimate") or 0
+            done = data.get("downloaded_bytes", 0)
+            fraction = min(1.0, done / total) if total else 0.0
+            payload = {
+                "status": data.get("status", "downloading"),
+                "downloaded": int((offset + fraction * scale) * 100),
+                "total": 100,
+                "speed": data.get("speed") or 0,
+                "eta": data.get("eta") or 0,
+            }
+            temporary = progress_path + ".tmp"
+            try:
+                with open(temporary, "w", encoding="utf-8") as handle:
+                    json.dump(payload, handle)
+                os.replace(temporary, progress_path)
+            except OSError:
+                pass
+        return hook
+
+    def fetch_one(format_id, output_name, offset, scale):
+        template = os.path.join(output_dir, output_name + ".%(ext)s")
+        options = {
+            "quiet": True,
+            "no_warnings": True,
+            "noplaylist": True,
+            "socket_timeout": 30,
+            "continuedl": True,
+            "format": str(format_id),
+            "outtmpl": template,
+            "progress_hooks": [make_hook(offset, scale)],
+        }
+        with YoutubeDL(options) as ydl:
+            info = ydl.extract_info(url.strip(), download=True)
+            requested = info.get("requested_downloads") or []
+            path = requested[0].get("filepath") if requested else None
+            if not path:
+                path = ydl.prepare_filename(info)
+        if not path or not os.path.isfile(path) or os.path.getsize(path) <= 0:
+            raise RuntimeError("A separate media stream did not download correctly")
+        return path, str(info.get("title") or "download")
+
+    video_path, title = fetch_one(video_format_id, "video-stream", 0.0, 0.5)
+    audio_path, _ = fetch_one(audio_format_id, "audio-stream", 0.5, 0.5)
+    return json.dumps({"video_path": video_path, "audio_path": audio_path, "title": title}, ensure_ascii=False)
