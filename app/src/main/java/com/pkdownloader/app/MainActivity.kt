@@ -6,8 +6,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.ContentValues
-import android.provider.MediaStore
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
@@ -44,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.net.URI
-import java.io.File
 import java.util.Locale
 
 private val Page = Color(0xFF0B0F19)
@@ -489,43 +486,6 @@ private fun DownloadList(context: Context, refreshKey: Int, onRefresh: () -> Uni
 private data class ExtractedFormat(val id: String, val label: String, val downloadable: Boolean, val height: Int, val videoOnly: Boolean = false, val audioOnly: Boolean = false, val bitrate: Double = 0.0, val merge: Boolean = false)
 
 private data class DownloadItem(val id: Long, val name: String, val status: String, val downloaded: Long, val total: Long, val time: Long)
-
-private fun safeMediaName(value: String): String {
-    val cleaned = value.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().take(100)
-    return cleaned.ifBlank { "Pk-Downloader-media" }
-}
-
-private fun publishDownloadedFile(context: Context, file: File, displayName: String): String {
-    if (android.os.Build.VERSION.SDK_INT >= 29) {
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-            put(MediaStore.MediaColumns.MIME_TYPE, when (file.extension.lowercase(Locale.ROOT)) {
-                "mp3" -> "audio/mpeg"
-                "m4a" -> "audio/mp4"
-                "webm" -> "video/webm"
-                else -> "video/mp4"
-            })
-            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Pk Downloader")
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: error("Could not create the Downloads file.")
-        try {
-            context.contentResolver.openOutputStream(uri)?.use { output ->
-                file.inputStream().use { input -> input.copyTo(output) }
-            } ?: error("Could not open the Downloads file.")
-            val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-            context.contentResolver.update(uri, ready, null, null)
-            return displayName
-        } catch (error: Throwable) {
-            context.contentResolver.delete(uri, null, null)
-            throw error
-        }
-    }
-    val folder = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Pk Downloader").apply { mkdirs() }
-    file.copyTo(File(folder, displayName), overwrite = true)
-    return "app Downloads folder/" + displayName
-}
 
 private fun queryDownloads(context: Context): List<DownloadItem> {
     val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
