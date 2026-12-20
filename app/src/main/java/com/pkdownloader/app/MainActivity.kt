@@ -186,7 +186,7 @@ private fun PkDownloaderApp() {
                                                             ExtractedFormat("merge:" + video.id + ":" + bestAudio.id, video.label.substringBefore(" • ") + " • MP4 (video + audio merge)", true, video.height, merge = true)
                                                         }
                                                     } else emptyList()
-                                                    extractedFormats = parsedFormats + mergeChoices
+                                                    extractedFormats = mergeChoices.take(12) + parsedFormats
                                                     selectedFormatId = (if (autoBestQuality) extractedFormats.filter { it.downloadable }.maxByOrNull { it.height } else extractedFormats.firstOrNull { it.downloadable })?.id.orEmpty()
                                                     message = if (mergeChoices.isEmpty() && bestAudio != null && parsedFormats.any { it.videoOnly }) "Combined-stream formats are available. Video/audio merging is not enabled on this device architecture." else "Choose a format below and tap Download selected format."
                                                 }.onFailure { message = "Could not read extractor response: ${it.message}" }
