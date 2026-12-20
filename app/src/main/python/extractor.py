@@ -47,3 +47,26 @@ def inspect_url(url):
         "formats": formats,
     }
     return json.dumps(result, ensure_ascii=False)
+
+
+def download_format(url, format_id, output_template):
+    if not isinstance(url, str) or not url.strip().startswith(("https://", "http://")):
+        raise ValueError("Please provide a valid http or https URL")
+    if not isinstance(format_id, str) or not format_id.strip():
+        raise ValueError("A format must be selected")
+    options = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "socket_timeout": 30,
+        "continuedl": True,
+        "format": format_id.strip(),
+        "outtmpl": output_template,
+    }
+    with YoutubeDL(options) as ydl:
+        info = ydl.extract_info(url.strip(), download=True)
+        requested = info.get("requested_downloads") or []
+        filepath = requested[0].get("filepath") if requested else None
+        if not filepath:
+            filepath = ydl.prepare_filename(info)
+    return json.dumps({"filepath": filepath, "title": str(info.get("title") or "download")}, ensure_ascii=False)
