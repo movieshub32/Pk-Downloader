@@ -71,6 +71,7 @@ private fun PkDownloaderApp() {
     var extractedProgress by remember { mutableFloatStateOf(0f) }
     var extractedSpeed by remember { mutableStateOf("") }
     var extractedEta by remember { mutableStateOf("") }
+    var autoBestQuality by remember { mutableStateOf(context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).getBoolean("auto_best_quality", true)) }
     val scope = rememberCoroutineScope()
     val site = remember(url) { detectSite(url) }
     LaunchedEffect(Unit) {
@@ -157,10 +158,10 @@ private fun PkDownloaderApp() {
                                                             val sizeText = if (size > 0) " • " + formatBytes(size) else ""
                                                             val kind = when { video && audio -> "Video + Audio"; audio -> "Audio only"; else -> "Video only (needs audio merge)" }
                                                             val resolution = f.optString("resolution").takeIf { it.isNotBlank() && it != "null" } ?: if (audio) "Audio" else "Unknown quality"
-                                                            ExtractedFormat(id, resolution + " • " + f.optString("ext") + " • " + kind + sizeText, video && audio || audio)
+                                                            ExtractedFormat(id, resolution + " • " + f.optString("ext") + " • " + kind + sizeText, video && audio || audio, f.optInt("height", 0))
                                                         }
                                                     }
-                                                    selectedFormatId = extractedFormats.firstOrNull { it.downloadable }?.id.orEmpty()
+                                                    selectedFormatId = (if (autoBestQuality) extractedFormats.filter { it.downloadable }.maxByOrNull { it.height } else extractedFormats.firstOrNull { it.downloadable })?.id.orEmpty()
                                                     message = if (extractedFormats.none { it.downloadable }) "Formats found, but no combined video/audio or audio-only format is available. Separate streams need an FFmpeg merger." else "Choose a format below and tap Download selected format."
                                                 }.onFailure { message = "Could not read extractor response: ${it.message}" }
                                             }.onFailure { message = "Extractor error: ${it.message ?: "This source may be unsupported or restricted."}" }
@@ -263,10 +264,41 @@ private fun PkDownloaderApp() {
                     }
                     1 -> DownloadList(context, refreshDownloads)
                     2 -> ExtractorHistory(context)
-                    else -> InfoPanel("Settings", "Download quality, concurrency and storage preferences will be added with the extractor and queue.")
+                    else -> DownloaderSettings(context, autoBestQuality) { enabled -> autoBestQuality = enabled; context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit().putBoolean("auto_best_quality", enabled).apply() }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DownloaderSettings(context: Context, autoBestQuality: Boolean, onAutoBestQualityChange: (Boolean) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Settings", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Automatically select best quality", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("Select the highest-resolution downloadable format when a link is analyzed.", color = Muted, fontSize = 12.sp)
+                }
+                Switch(checked = autoBestQuality, onCheckedChange = onAutoBestQualityChange)
+            }
+        }
+        Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Save location", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("Downloads/Pk Downloader (Android MediaStore)", color = Muted, fontSize = 12.sp)
+                Text("Downloads are saved to the public Downloads folder and can be opened from your file manager.", color = Muted, fontSize = 11.sp)
+            }
+        }
+        Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Download engine", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("yt-dlp • One extractor download at a time. Direct media links use Android DownloadManager.", color = Muted, fontSize = 12.sp)
+                Text("Some sites require sign-in, block automated access, or use DRM and may not be downloadable.", color = Muted, fontSize = 11.sp)
+            }
+        }
+        Text("Pk Downloader • Version 1.1.0", color = Muted, fontSize = 11.sp)
     }
 }
 
@@ -329,7 +361,7 @@ private fun DownloadList(context: Context, refreshKey: Int) {
     }
 }
 
-private data class ExtractedFormat(val id: String, val label: String, val downloadable: Boolean)
+private data class ExtractedFormat(val id: String, val label: String, val downloadable: Boolean, val height: Int)
 
 private data class DownloadItem(val name: String, val status: String, val downloaded: Long, val total: Long)
 
