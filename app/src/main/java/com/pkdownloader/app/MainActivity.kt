@@ -167,7 +167,7 @@ private fun PkDownloaderApp() {
                                                     val json = JSONObject(raw)
                                                     extractedTitle = json.optString("title", "Untitled media")
                                                     val formats = json.optJSONArray("formats")
-                                                    extractedFormats = if (formats == null) emptyList() else (0 until formats.length()).mapNotNull { i ->
+                                                    val parsedFormats = if (formats == null) emptyList() else (0 until formats.length()).mapNotNull { i ->
                                                         val f = formats.getJSONObject(i)
                                                         val id = f.optString("format_id")
                                                         val video = f.optString("vcodec", "none") != "none"
@@ -175,13 +175,20 @@ private fun PkDownloaderApp() {
                                                         if (id.isBlank() || (!video && !audio)) null else {
                                                             val size = f.optLong("filesize", -1L)
                                                             val sizeText = if (size > 0) " • " + formatBytes(size) else ""
-                                                            val kind = when { video && audio -> "Video + Audio"; audio -> "Audio only"; else -> "Video only (needs audio merge)" }
+                                                            val kind = when { video && audio -> "Video + Audio"; audio -> "Audio only"; else -> "Video only" }
                                                             val resolution = f.optString("resolution").takeIf { it.isNotBlank() && it != "null" } ?: if (audio) "Audio" else "Unknown quality"
-                                                            ExtractedFormat(id, resolution + " • " + f.optString("ext") + " • " + kind + sizeText, video && audio || audio, f.optInt("height", 0))
+                                                            ExtractedFormat(id, resolution + " • " + f.optString("ext") + " • " + kind + sizeText, video && audio || audio, f.optInt("height", 0), video && !audio, audio && !video, f.optDouble("abr", 0.0))
                                                         }
                                                     }
+                                                    val bestAudio = parsedFormats.filter { it.audioOnly }.maxByOrNull { it.bitrate }
+                                                    val mergeChoices = if (Build.SUPPORTED_ABIS.contains("arm64-v8a") && bestAudio != null) {
+                                                        parsedFormats.filter { it.videoOnly }.map { video ->
+                                                            ExtractedFormat("merge:" + video.id + ":" + bestAudio.id, video.label.substringBefore(" • ") + " • MP4 (video + audio merge)", true, video.height, merge = true)
+                                                        }
+                                                    } else emptyList()
+                                                    extractedFormats = parsedFormats + mergeChoices
                                                     selectedFormatId = (if (autoBestQuality) extractedFormats.filter { it.downloadable }.maxByOrNull { it.height } else extractedFormats.firstOrNull { it.downloadable })?.id.orEmpty()
-                                                    message = if (extractedFormats.none { it.downloadable }) "Formats found, but no combined video/audio or audio-only format is available. Separate streams need an FFmpeg merger." else "Choose a format below and tap Download selected format."
+                                                    message = if (mergeChoices.isEmpty() && bestAudio != null && parsedFormats.any { it.videoOnly }) "Combined-stream formats are available. Video/audio merging is not enabled on this device architecture." else "Choose a format below and tap Download selected format."
                                                 }.onFailure { message = "Could not read extractor response: ${it.message}" }
                                             }.onFailure { message = "Extractor error: ${it.message ?: "This source may be unsupported or restricted."}" }
                                             extracting = false
@@ -206,7 +213,7 @@ private fun PkDownloaderApp() {
                                                 RadioButton(selected = selectedFormatId == format.id, onClick = { if (format.downloadable && !downloadingExtracted) selectedFormatId = format.id }, enabled = format.downloadable && !downloadingExtracted)
                                                 Column(Modifier.weight(1f)) {
                                                     Text(format.label, color = if (format.downloadable) Color.White else Muted, fontSize = 12.sp)
-                                                    if (!format.downloadable) Text("Not downloadable alone: requires audio/video merging", color = Muted, fontSize = 10.sp)
+                                                    if (!format.downloadable) Text("Separate stream — choose a combined or merged option", color = Muted, fontSize = 10.sp)
                                                 }
                                             }
                                         }
@@ -302,7 +309,7 @@ private fun PkDownloaderApp() {
                         FeatureRow("Direct media downloads", "Android background download service and completion notification")
                         FeatureRow("Device storage", "Files are saved in the public Downloads folder")
                         FeatureRow("Website format analysis", "Embedded yt-dlp reads supported page metadata and available formats")
-                        FeatureRow("Selected format download", "Combined audio/video and audio-only formats can be downloaded; separate streams still need a merger")
+                        FeatureRow("Selected format download", "Combined formats and paired video/audio streams are supported on 64-bit ARM devices")
                         Text("Only download content you own or have permission to save. DRM-protected and restricted content is not supported.", color = Muted, fontSize = 11.sp)
                     }
                     1 -> DownloadList(context, refreshDownloads)
@@ -404,7 +411,7 @@ private fun DownloadList(context: Context, refreshKey: Int) {
     }
 }
 
-private data class ExtractedFormat(val id: String, val label: String, val downloadable: Boolean, val height: Int)
+private data class ExtractedFormat(val id: String, val label: String, val downloadable: Boolean, val height: Int, val videoOnly: Boolean = false, val audioOnly: Boolean = false, val bitrate: Double = 0.0, val merge: Boolean = false)
 
 private data class DownloadItem(val name: String, val status: String, val downloaded: Long, val total: Long)
 
