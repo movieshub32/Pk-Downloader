@@ -313,7 +313,7 @@ private fun PkDownloaderApp() {
                         FeatureRow("Selected format download", "Combined formats and paired video/audio streams are supported on 64-bit ARM devices")
                         Text("Only download content you own or have permission to save. DRM-protected and restricted content is not supported.", color = Muted, fontSize = 11.sp)
                     }
-                    1 -> DownloadList(context, refreshDownloads)
+                    1 -> DownloadList(context, refreshDownloads) { refreshDownloads++ }
                     2 -> ExtractorHistory(context)
                     else -> DownloaderSettings(context, autoBestQuality, downloadFolder, { enabled -> autoBestQuality = enabled; context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit().putBoolean("auto_best_quality", enabled).apply() }, { folder -> downloadFolder = folder; context.getSharedPreferences("app_settings", Context.MODE_PRIVATE).edit().putString("download_folder", folder).apply() })
                 }
@@ -399,12 +399,12 @@ private fun ExtractorHistory(context: Context) {
 }
 
 @Composable
-private fun DownloadList(context: Context, refreshKey: Int) {
+private fun DownloadList(context: Context, refreshKey: Int, onRefresh: () -> Unit) {
     val items = remember(refreshKey) { queryDownloads(context) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Downloads", fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            TextButton(onClick = { /* the parent refreshes when this tab is reopened */ }) { Text("LIVE STATUS") }
+            TextButton(onClick = onRefresh) { Text("REFRESH") }
         }
         if (items.isEmpty()) {
             InfoPanel("No downloads yet", "Direct media downloads started from Home will appear here.")
