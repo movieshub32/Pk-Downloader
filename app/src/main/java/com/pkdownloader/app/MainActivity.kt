@@ -70,6 +70,7 @@ private fun PkDownloaderApp() {
     var extractedTitle by remember { mutableStateOf("") }
     var extractedFormats by remember { mutableStateOf(listOf<ExtractedFormat>()) }
     var selectedFormatId by remember { mutableStateOf("") }
+    var selectedMediaType by remember { mutableStateOf("video") }
     var downloadingExtracted by remember { mutableStateOf(false) }
     var extractedProgress by remember { mutableFloatStateOf(0f) }
     var extractedSpeed by remember { mutableStateOf("") }
@@ -197,9 +198,11 @@ private fun PkDownloaderApp() {
                                                         if (id.isBlank() || (!video && !audio)) null else {
                                                             val size = f.optLong("filesize", -1L)
                                                             val sizeText = if (size > 0) " • " + formatBytes(size) else ""
-                                                            val kind = when { video && audio -> "Video + Audio"; audio -> "Audio only"; else -> "Video only" }
-                                                            val resolution = f.optString("resolution").takeIf { it.isNotBlank() && it != "null" } ?: if (audio) "Audio" else "Unknown quality"
-                                                            ExtractedFormat(id, resolution + " • " + f.optString("ext") + " • " + kind + sizeText, video && audio || audio, f.optInt("height", 0), video && !audio, audio && !video, f.optDouble("abr", 0.0))
+                                                            val ext = f.optString("ext").uppercase(Locale.ROOT)
+                                                            val height = f.optInt("height", 0)
+                                                            val audioKbps = f.optDouble("abr", f.optDouble("tbr", 0.0)).toInt()
+                                                            val quality = if (audio && !video) (if (audioKbps > 0) "${audioKbps} kbps" else "Best audio") else (if (height > 0) "${height}p" else "Video")
+                                                            ExtractedFormat(id, quality + " • " + ext + sizeText, video && audio || audio, height, video && !audio, audio && !video, audioKbps.toDouble())
                                                         }
                                                     }
                                                     val bestAudio = parsedFormats.filter { it.audioOnly }.maxByOrNull { it.bitrate }
@@ -223,19 +226,38 @@ private fun PkDownloaderApp() {
                                     else Text("ANALYZE LINK / FIND FORMATS", fontWeight = FontWeight.Bold)
                                 }
                                 if (extractedTitle.isNotBlank()) {
-                                    Text(extractedTitle, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                    extractedFormats.take(30).forEach { format ->
-                                        Surface(
-                                            color = if (selectedFormatId == format.id) Accent.copy(alpha = .20f) else Color(0xFF202A3B),
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.fillMaxWidth(),
-                                            onClick = { if (format.downloadable && !downloadingExtracted) selectedFormatId = format.id }
-                                        ) {
-                                            Row(Modifier.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
-                                                RadioButton(selected = selectedFormatId == format.id, onClick = { if (format.downloadable && !downloadingExtracted) selectedFormatId = format.id }, enabled = format.downloadable && !downloadingExtracted)
-                                                Column(Modifier.weight(1f)) {
-                                                    Text(format.label, color = if (format.downloadable) Color.White else Muted, fontSize = 12.sp)
-                                                    if (!format.downloadable) Text("Separate stream — choose a combined or merged option", color = Muted, fontSize = 10.sp)
+                                    Text(extractedTitle, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Button(onClick = { selectedMediaType = "video"; selectedFormatId = extractedFormats.filter { it.downloadable && !it.audioOnly }.maxByOrNull { it.height }?.id.orEmpty() }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = if (selectedMediaType == "video") Accent else Color(0xFF263044))) {
+                                            Text("VIDEO")
+                                        }
+                                        Button(onClick = { selectedMediaType = "audio"; selectedFormatId = extractedFormats.filter { it.downloadable && it.audioOnly }.maxByOrNull { it.bitrate }?.id.orEmpty() }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = if (selectedMediaType == "audio") Accent else Color(0xFF263044))) {
+                                            Text("AUDIO")
+                                        }
+                                    }
+                                    val visibleFormats = if (selectedMediaType == "audio") {
+                                        extractedFormats.filter { it.downloadable && it.audioOnly }.sortedByDescending { it.bitrate }
+                                    } else {
+                                        extractedFormats.filter { it.downloadable && !it.audioOnly }.sortedByDescending { it.height }
+                                    }
+                                    if (visibleFormats.isEmpty()) {
+                                        InfoPanel(if (selectedMediaType == "audio") "No audio formats found" else "No video formats found", "Try another link or source.")
+                                    } else {
+                                        visibleFormats.take(12).forEach { format ->
+                                            val quality = if (selectedMediaType == "audio") format.label.substringBefore(" •") else if (format.height > 0) "${format.height}p" else format.label.substringBefore(" •")
+                                            Surface(
+                                                color = if (selectedFormatId == format.id) Accent.copy(alpha = .22f) else Color(0xFF202A3B),
+                                                shape = RoundedCornerShape(13.dp),
+                                                modifier = Modifier.fillMaxWidth(),
+                                                onClick = { if (!downloadingExtracted) selectedFormatId = format.id }
+                                            ) {
+                                                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                        Text(quality, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                                        Text(if (selectedMediaType == "audio") format.label.substringAfter(" •").substringBefore(" •") else "Video with audio • " + format.label.substringAfter(" •").substringBefore(" •"), color = Muted, fontSize = 11.sp)
+                                                    }
+                                                    if (selectedFormatId == format.id) Icon(Icons.Default.Download, contentDescription = "Selected", tint = Color.White)
+                                                    else RadioButton(selected = false, onClick = { if (!downloadingExtracted) selectedFormatId = format.id })
                                                 }
                                             }
                                         }
