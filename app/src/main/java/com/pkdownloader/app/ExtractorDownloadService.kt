@@ -34,6 +34,10 @@ class ExtractorDownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent == null && prefs.getString("status", "").orEmpty() !in setOf("downloading", "paused", "queued")) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         when (intent?.action ?: ACTION_RESUME) {
             ACTION_START -> {
                 val url = intent?.getStringExtra(EXTRA_URL).orEmpty()
