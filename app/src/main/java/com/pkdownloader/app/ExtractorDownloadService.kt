@@ -46,9 +46,14 @@ class ExtractorDownloadService : Service() {
                 if (url.isBlank() || format.isBlank()) { stopSelf(); return START_NOT_STICKY }
                 val template = File(dir, "media-%(ext)s").absolutePath
                 val currentStatus = prefs.getString("status", "").orEmpty()
-                if (running || currentStatus == "downloading" || currentStatus == "queued" || currentStatus == "paused") {
+                runCatching { startForeground(NOTIFICATION_ID, notification("Preparing download…", prefs.getInt("progress", 0), running)) }
+                if (running || currentStatus == "paused") {
                     enqueue(url, format, title)
-                    updateNotification("Added to download queue", prefs.getInt("progress", 0), currentStatus != "paused")
+                    updateNotification("Added to download queue", prefs.getInt("progress", 0), running)
+                } else if (currentStatus == "downloading" || currentStatus == "queued" || currentStatus == "cancelling") {
+                    enqueue(url, format, title)
+                    controlFile.writeText("")
+                    beginDownload()
                 } else {
                     prefs.edit().putString("url", url).putString("format", format)
                         .putString("title", title).putString("template", template).putString("status", "queued").apply()
@@ -81,7 +86,7 @@ class ExtractorDownloadService : Service() {
             }
             ACTION_CLEAR_QUEUE -> {
                 prefs.edit().putString("queue", "[]").apply()
-                updateNotification("Waiting queue cleared", prefs.getInt("progress", 0), running)
+                if (running) updateNotification("Waiting queue cleared", prefs.getInt("progress", 0), true) else stopIfIdle()
             }
             ACTION_REMOVE_QUEUED -> {
                 val removeIndex = intent?.getIntExtra(EXTRA_QUEUE_INDEX, -1) ?: -1
@@ -89,10 +94,14 @@ class ExtractorDownloadService : Service() {
                 val remaining = org.json.JSONArray()
                 for (index in 0 until queue.length()) if (index != removeIndex) remaining.put(queue.getJSONObject(index))
                 prefs.edit().putString("queue", remaining.toString()).apply()
-                updateNotification("Queue updated", prefs.getInt("progress", 0), running)
+                if (running) updateNotification("Queue updated", prefs.getInt("progress", 0), true) else stopIfIdle()
             }
         }
         return START_STICKY
+    }
+
+    private fun stopIfIdle() {
+        if (!running && prefs.getString("status", "") != "paused") stopSelf()
     }
 
     private fun beginDownload() {
@@ -100,7 +109,7 @@ class ExtractorDownloadService : Service() {
         progressThread?.interrupt()
         progressThread = null
         running = true
-        startForeground(NOTIFICATION_ID, notification("Preparing download…", 0, false))
+        runCatching { startForeground(NOTIFICATION_ID, notification("Preparing download…", 0, true)) }
         executor.execute {
             try {
                 val url = prefs.getString("url", "").orEmpty()
@@ -155,7 +164,8 @@ class ExtractorDownloadService : Service() {
                     val name = safeName(mediaTitle) + "." + downloaded.extension.ifBlank { "mp4" }
                     publish(downloaded, name)
                     downloaded.delete()
-                    prefs.edit().putString("status", "completed").putString("saved_name", name).apply()
+                    prefs.edit().putString("status", "completed").putString("saved_name", name)
+                        .putInt("progress", 100).putLong("speed", 0L).putLong("eta", 0L).apply()
                     addHistory(name, "Completed", url)
                     updateNotification("Download complete: $name", 100, false)
                 }
@@ -202,9 +212,11 @@ class ExtractorDownloadService : Service() {
                     val speed = data.optDouble("speed", 0.0).toLong()
                     val eta = data.optLong("eta", 0L)
                     val detail = "Downloading $percent% • ${formatBytes(speed)}/s • ETA ${eta}s"
-                    updateNotification(detail, percent, true)
-                    prefs.edit().putString("status", "downloading").putInt("progress", percent)
-                        .putString("detail", detail).putLong("speed", speed).putLong("eta", eta).apply()
+                    if (running && prefs.getString("status", "") == "downloading") {
+                        updateNotification(detail, percent, true)
+                        prefs.edit().putInt("progress", percent)
+                            .putString("detail", detail).putLong("speed", speed).putLong("eta", eta).apply()
+                    }
                 }
                 try { Thread.sleep(900) } catch (_: InterruptedException) { break }
             }
